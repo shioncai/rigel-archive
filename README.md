@@ -3,7 +3,8 @@
 设计文档：https://claude.ai/code/artifact/5ee23162-4144-4a62-9504-ab7e28d2607d
 
 公开站：https://rigeltheatre.fans/ ；后台（Cloudflare Access 保护，只有管理组能进）：https://admin.rigeltheatre.fans/admin/ 。
-整理工作都在线上进行。上传后的核对与解包、推流版与预览、声学指纹，都由 Cloudflare 容器里的
+整理工作都在线上进行（大批量的整理先在本地数据库副本上做、演练无误后把修改记录重放到线上，做法见工作区的
+`organize/README.md`）。上传后的核对与解包、推流版与预览、声学指纹，都由 Cloudflare 容器里的
 处理程序自动完成（每晚的加密备份也由它做，但 B2 尚未开通，见「加密备份」），本机不需要常驻任何程序；
 本机只在导入新的合辑文件时用 `ra push` 把原件传上去。
 后台有中文与日文界面（左下角切换，或在「管理组」页给每位成员设定）。
@@ -20,12 +21,17 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| `backups/` | `npm run db:backup` 导出的线上数据库 |
+| `backups/` | `npm run db:backup` 导出的线上数据库。只留重要节点：上线初期 `d1-20261015-2045`、合辑整理开始前 `d1-20261102-2207`、迁移 0019 之前 `d1-20261129-0308`、合辑整理完成后 `d1-20261129-0539`，以及之后最近的一两份；改动上线并核对无误后，中间的导出可以删（每一步改动都在修改记录里，可在后台撤销） |
 | `manifest/scan.jsonl` | `ra scan`：合辑每个文件的大小、修改时间、SHA-256 |
 | `manifest/archives/<SHA-256>.json` | `ra extract`：每个包的格式、文件名编码、状态和包内文件清单（含 SHA-256） |
 | `manifest/probe.jsonl` | `ra probe`：音频、视频、图片的规格、内嵌标签与 PCM MD5 |
+| `organize/` | 批量整理的工具包与整理手册 `organize/README.md`：在本地 D1 副本上通过后台自己的接口整理，在线上导出的副本上演练，再把修改记录重放到线上；整理规范、工具、经验和历次整理记录都在手册里 |
+| `wayback/<主机>/<时间戳>/<路径>` | 从 Wayback Machine 下载的存档原件（官网、作者的旧个人站与博客、朋友的页面……），整理网页存档、判重和溯源用 |
+| `live/` | 抓取的在线网页：官网 rigeltheatre.com 2026-11 的现状（`www.rigeltheatre.com/20261128/` 与清单）、乐谱和视频页面 |
+| `analysis/song-relations/` | 乐曲关系研究：规则、证据与结论（`README.md`），旋律相似度数据与工具 |
+| `pixiv/`、`x/` | pixiv 作品与 X 帖子视频的原件 |
 
-`ra seed` 和 `ra report` 读这三份清单。不要删掉它们之后再把 `ra seed` 的结果导入线上：清单不在时文件列表是空的，
+`ra seed` 和 `ra report` 读 `manifest/` 的三份清单。不要删掉它们之后再把 `ra seed` 的结果导入线上：清单不在时文件列表是空的，
 导入后线上所有合辑文件都会被当成"原件已不在"，整理台对它们的删除保护随之失效。
 
 需要时工具还会用到（现在都不在）：`source/Rigel Theatre合辑`（合辑原件，只读；原件在 R2 和 NAS 上，导入新的合辑文件时
