@@ -12,10 +12,11 @@ if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
 const { t, lang } = Astro.locals;
 const page = await songPage(publicDb(), Astro.params.id ?? '', { t, lang, urls: (await publicUrls()) ?? NO_MEDIA });
 if (!page) return new Response(null, { status: 404 });
-const { song, lines } = page;
-const releases = new Set(lines.map((l) => l.release.id)).size;
-const cover = lines.find((l) => l.cover)?.cover ?? null;
-const item = (l: (typeof lines)[number]) => JSON.stringify({ file: l.file, title: l.title, sub: l.sub, album: l.album, cover: l.cover, href: l.href, sources: l.sources, exp: l.exp });
+const { song, rows, aka, relations } = page;
+const releases = new Set(rows.map((r) => r.line.release.id)).size;
+const cover = rows.find((r) => r.line.cover)?.line.cover ?? null;
+type Line = (typeof rows)[number]['line'];
+const item = (l: Line) => JSON.stringify({ file: l.file, title: l.title, sub: l.sub, album: l.album, cover: l.cover, href: l.href, sources: l.sources, exp: l.exp });
 ---
 
 <Site title={song.title} section="works" image={cover} description={t('「{title}」的全部收录版本', { title: song.title })}>
@@ -25,8 +26,9 @@ const item = (l: (typeof lines)[number]) => JSON.stringify({ file: l.file, title
       <div>
         <div class="kicker">{t('乐曲')}</div>
         <h1>{song.title}</h1>
-        <p class="lead">{t('{n} 个收录版本，出自 {m} 个作品', { n: lines.length, m: releases })}</p>
-        {lines.some((l) => l.sources) && (
+        {aka.length > 0 && <p class="aka">{t('其他标题')}：{aka.join(t('、'))}</p>}
+        <p class="lead">{t('{n} 个收录版本，出自 {m} 个作品', { n: rows.length, m: releases })}</p>
+        {rows.some((r) => r.line.sources) && (
           <button type="button" class="button primary" data-play-all="#versions">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>{t('依次播放全部版本')}
           </button>
@@ -41,25 +43,49 @@ const item = (l: (typeof lines)[number]) => JSON.stringify({ file: l.file, title
           <tr><th class="play"><span class="sr-only">{t('播放')}</span></th><th>{t('标题')}</th><th>{t('作品 · 版本')}</th><th class="date">{t('发行日')}</th><th class="time">{t('时长')}</th></tr>
         </thead>
         <tbody>
-          {lines.map((l) => (
+          {rows.map(({ line: l, editions, date }) => (
             <tr data-track={l.sources ? item(l) : undefined} data-file={l.file ?? undefined}>
               <td class="play">
                 {l.sources ? (
                   <button type="button" class="play" data-play aria-label={t('播放 {title}', { title: l.title })}><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg></button>
                 ) : <span class="muted" title={t('这一版的音频暂时不能播放')}>—</span>}
               </td>
-              <td>{l.title}{l.sub && <div class="muted small">{l.sub}</div>}</td>
+              <td>
+                {l.title}{l.note && <span class="note">{l.note}</span>}
+                {l.sub && <div class="muted small">{l.sub}</div>}
+              </td>
               <td>
                 <a href={l.href}>{l.release.title}</a>
-                <div class="muted small">{[l.edition.name, l.release.catalog, t('第 {n} 曲', { n: l.position })].filter(Boolean).join(' · ')}</div>
+                <div class="muted small">{[editions.length === 1 ? l.edition.name : null, l.release.catalog, t('第 {n} 曲', { n: l.position })].filter(Boolean).join(' · ')}</div>
+                {editions.length > 1 && (
+                  <div class="small editions">{editions.map((e, i) => <>{i > 0 && ' · '}<a href={e.href}>{e.name}</a></>)}</div>
+                )}
               </td>
-              <td class="date">{l.edition.date ?? ''}</td>
+              <td class="date">{date ?? ''}</td>
               <td class="time">{l.seconds ? formatClock(l.seconds) : ''}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </section>
+
+    {relations.length > 0 && (
+      <section class="section">
+        <div class="section-head"><h2 class="diamond">{t('相关乐曲')}</h2></div>
+        <ul class="relations">
+          {relations.map((r) => (
+            <li>
+              <span class="rel">{r.label}</span>
+              <div>
+                <a href={r.href}>{r.title}</a>
+                <span class="muted small">{[r.date, t('{n} 个收录版本', { n: r.n })].filter(Boolean).join(' · ')}</span>
+                {r.note && <div class="muted small">{r.note}</div>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
   </div>
 </Site>
 
@@ -68,6 +94,14 @@ const item = (l: (typeof lines)[number]) => JSON.stringify({ file: l.file, title
   .song-cover { width: 160px; height: 160px; object-fit: cover; border-radius: 8px; background: var(--blank); box-shadow: var(--shadow); display: block; }
   .song-cover.none { display: grid; place-items: center; color: var(--muted); font-size: 32px; }
   .kicker { color: var(--accent); font-size: 13px; letter-spacing: 0.08em; }
+  .aka { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+  .note { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); vertical-align: 1px; }
+  .editions { margin-top: 2px; color: var(--muted); }
+  .editions a { color: inherit; }
+  .relations { list-style: none; margin: 0; padding: 0; }
+  .relations li { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  .relations .rel { color: var(--muted); font-size: 13px; padding-top: 2px; }
+  .relations a { margin-right: 8px; }
   .versions { width: 100%; border-collapse: collapse; }
   .versions th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px; border-bottom: 1px solid var(--line); }
   .versions td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -85,5 +119,7 @@ const item = (l: (typeof lines)[number]) => JSON.stringify({ file: l.file, title
     .song-head { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; }
     .song-cover { width: 96px; height: 96px; }
     .versions .date, .versions thead { display: none; }
+    .note { display: block; width: fit-content; margin: 4px 0 0; }
+    .relations li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   }
 </style>

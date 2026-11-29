@@ -7,7 +7,8 @@ import { formatDuration, formatSpec, withParams } from '../../../lib/format';
 import { UserError, errorText } from '../../../lib/i18n';
 import { audioSources, mediaSrc } from '../../../lib/media';
 import { derivedFor } from '../../../lib/processing';
-import { mergeSongs, saveSong, splitTrack, versionsOf } from '../../../lib/songs';
+import { linkSongs, mergeSongs, relationsOf, saveRecordingNotes, saveSong, splitTrack, unlinkSongs, versionsOf, type SongRelation } from '../../../lib/songs';
+import { RELATION_LABELS, RELATION_OPTIONS } from '../../../lib/song-relations';
 import { formatMs, titleKey } from '../../../lib/tracks';
 import { mimeFor } from '../../../lib/constants';
 
@@ -34,6 +35,18 @@ if (Astro.request.method === 'POST') {
       case 'merge': {
         await mergeSongs(actor, song.id, [String(form.get('source') ?? '')]);
         return Astro.redirect(withParams(Astro.url, { msg: t('已并入'), err: null }), 303);
+      }
+      case 'notes': {
+        const n = await saveRecordingNotes(actor, song.id, form);
+        return Astro.redirect(withParams(Astro.url, { msg: n ? t('已保存') : t('没有改动'), err: null }), 303);
+      }
+      case 'link': {
+        await linkSongs(actor, song.id, String(form.get('other') ?? ''), String(form.get('relation') ?? ''), String(form.get('note') ?? ''));
+        return Astro.redirect(withParams(Astro.url, { msg: t('已添加关系'), err: null }) + '#relations', 303);
+      }
+      case 'unlink': {
+        await unlinkSongs(actor, song.id, String(form.get('link') ?? ''));
+        return Astro.redirect(withParams(Astro.url, { msg: t('已删除关系'), err: null }) + '#relations', 303);
       }
       default:
         throw new UserError('未知的操作');
@@ -92,14 +105,26 @@ const derived = await derivedFor(database, audio.map((f) => f.sha256));
 const key = titleKey(song.title);
 const similar = others.filter((s) => titleKey(s.title) === key);
 const sameRecording = others.filter((s) => heard.some((h) => h.id === s.id));
+const relations = await relationsOf(database, song.id);
+const titleOf = new Map(others.map((s) => [s.id, s]));
+// Songs whose title holds this one's or is held in it («Äventyr» / «Äventyr Till Nørrland»): likely relatives.
+const near = others.filter((s) => {
+  const k = titleKey(s.title);
+  return k !== key && key.length >= 3 && k.length >= 3 && (k.includes(key) || key.includes(k));
+});
+const relationLabel = (r: SongRelation) => t(RELATION_LABELS[r.kind][r.out ? 'out' : 'in']);
 ---
 
 <Admin title={song.title}>
   <p class="muted"><a href="/admin/songs">← {t('乐曲')}</a> · <a href={`/admin/history?entity=song&id=${song.id}`}>{t('修改记录')}</a></p>
 
   <h2>{t('全部版本（{n}）', { n: versions.length })}</h2>
+  <p class="muted">{t('「录音说明」写这一版和同一乐曲其他版本的关系（如 BMS 版、伴奏版、与 SOLROS 版同一录音、翻唱：ミーウェル），显示在公开站的乐曲页；不写进文件，也不改曲名。')}</p>
+  <form method="post" id="notes">
+    <input type="hidden" name="action" value="notes" />
+  </form>
   <table class="grid">
-    <thead><tr><th>{t('发行')}</th><th>{t('作品')}</th><th>{t('曲目')}</th><th>{t('时长')}</th><th>{t('音源')}</th><th></th></tr></thead>
+    <thead><tr><th>{t('发行')}</th><th>{t('作品')}</th><th>{t('曲目')}</th><th>{t('时长')}</th><th>{t('录音说明')}</th><th>{t('音源')}</th><th></th></tr></thead>
     <tbody>
       {
         versions.map((v) => (
@@ -108,6 +133,10 @@ const sameRecording = others.filter((s) => heard.some((h) => h.id === s.id));
             <td><a href={`/admin/releases/${v.release_id}#tracks`}>{v.catalog_no ? `${v.catalog_no} ` : ''}{v.release_title}</a></td>
             <td>{v.disc > 1 ? `${v.disc}-` : ''}{v.position}. {v.title}{v.version_label && <span class="chip">{v.version_label}</span>}</td>
             <td class="num">{formatMs(v.duration_ms)}</td>
+            <td>
+              <input type="hidden" name="track_id" value={v.track_id} form="notes" />
+              <input type="text" name="recording_note" value={v.recording_note ?? ''} form="notes" size="18" aria-label={t('录音说明')} />
+            </td>
             <td>
               {audio.filter((f) => f.track_id === v.track_id).map((f) => {
                 const sources = audioSources(mediaSrc(f, ''), f.sha256 ? derived.get(f.sha256) : undefined, mimeFor(f.ext));
@@ -137,9 +166,49 @@ const sameRecording = others.filter((s) => heard.some((h) => h.id === s.id));
           </tr>
         ))
       }
-      {versions.length === 0 && <tr><td colspan="6" class="muted">{t('没有曲目属于这首乐曲。')}</td></tr>}
+      {versions.length === 0 && <tr><td colspan="7" class="muted">{t('没有曲目属于这首乐曲。')}</td></tr>}
     </tbody>
   </table>
+  {versions.length > 0 && <p><button class="primary" type="submit" form="notes">{t('保存录音说明')}</button></p>}
+
+  <h2 id="relations">{t('相关乐曲（{n}）', { n: relations.length })}</h2>
+  <p class="muted">{t('不是同一首、但出自这首或与它相连的乐曲：标题另起的新编曲、组曲的乐章、XFD 串烧等。同一首曲的不同录音（重制、混音、加长版、伴奏版、翻唱）请并入这首，不要用关系。「同名但不是同一首」只在后台使用，用来把它们移出合并候选。')}</p>
+  {
+    relations.length > 0 && (
+      <table class="grid">
+        <tbody>
+          {relations.map((r) => (
+            <tr>
+              <td>{relationLabel(r)}</td>
+              <td><a href={`/admin/songs/${r.other}`}>{titleOf.get(r.other)?.title ?? r.other}</a> <span class="muted">{t('（{n} 个版本）', { n: titleOf.get(r.other)?.n ?? 0 })}</span></td>
+              <td class="muted">{r.note ?? ''}</td>
+              <td>
+                <form method="post">
+                  <input type="hidden" name="action" value="unlink" />
+                  <input type="hidden" name="link" value={r.id} />
+                  <button type="submit">{t('删除')}</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
+  <form method="post" class="panel">
+    <input type="hidden" name="action" value="link" />
+    <select name="relation" required aria-label={t('关系')}>
+      {RELATION_OPTIONS.map((o) => <option value={o.value}>{t(o.label)}</option>)}
+    </select>
+    <select name="other" required aria-label={t('乐曲')}>
+      <option value="">{t('选择乐曲…')}</option>
+      {near.length > 0 && <optgroup label={t('标题相近')}>{near.map((s) => <option value={s.id}>{t('{title}（{n} 个版本）', { title: s.title, n: s.n })}</option>)}</optgroup>}
+      {similar.length > 0 && <optgroup label={t('同名')}>{similar.map((s) => <option value={s.id}>{t('{title}（{n} 个版本）', { title: s.title, n: s.n })}</option>)}</optgroup>}
+      <optgroup label={t('全部')}>{others.map((s) => <option value={s.id}>{t('{title}（{n} 个版本）', { title: s.title, n: s.n })}</option>)}</optgroup>
+    </select>
+    <input type="text" name="note" placeholder={t('说明（可不填）')} size="24" />
+    <button type="submit">{t('添加关系')}</button>
+  </form>
 
   {
     loose.length > 0 && (

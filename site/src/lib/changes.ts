@@ -54,7 +54,7 @@ export const ENTITIES = {
   track: {
     table: 'tracks',
     key: ['id'],
-    fields: ['release_id', 'disc', 'position', 'title', 'song_id', 'version_label', 'duration_ms', 'credits', 'note', 'external_ids'],
+    fields: ['release_id', 'disc', 'position', 'title', 'song_id', 'version_label', 'duration_ms', 'credits', 'note', 'external_ids', 'recording_note'],
   },
   edition: {
     table: 'editions',
@@ -97,6 +97,12 @@ export const ENTITIES = {
     fields: ['title', 'note'],
     columns: ['id', 'title', 'note', 'created_at'],
   },
+  song_link: {
+    table: 'song_links',
+    key: ['id'],
+    fields: ['song_id', 'related_id', 'kind', 'note'],
+    columns: ['id', 'song_id', 'related_id', 'kind', 'note', 'created_at'],
+  },
   admin: {
     table: 'admins',
     key: ['email'],
@@ -114,6 +120,7 @@ export const ENTITY_LABELS: Record<EntityName, string> = {
   translation: N_('译名'),
   track: N_('曲目'),
   song: N_('乐曲'),
+  song_link: N_('乐曲关系'),
   admin: N_('管理组成员'),
   edition: N_('版本'),
   edition_track: N_('版本曲目'),

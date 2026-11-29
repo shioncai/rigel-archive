@@ -156,4 +156,17 @@ export const EN: Record<string, string> = {
   '选择记在这台设备上，之后的曲目也按它挑；没有这一版本的曲目播无损。': 'Your choice is kept on this device and used for the next tracks too; tracks without it play lossless.',
   '试听 {from}–{to}': 'Preview {from}–{to}',
   '试听准备中': 'Preview coming soon',
+  // 乐曲关系 (song_links) and the song page
+  '其他标题': 'Also titled',
+  '、': ', ',
+  '相关乐曲': 'Related songs',
+  '{n} 个收录版本': '{n} {n:recording|recordings}',
+  '改编自': 'Based on',
+  '改编为': 'Arranged as',
+  '出自': 'Part of',
+  '包含': 'Contains',
+  '串烧收录': 'Medley of',
+  '收录于串烧': 'In the medley',
+  '相关': 'Related',
+  '同名的另一首': 'Another song of the same name',
 };

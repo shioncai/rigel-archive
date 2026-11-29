@@ -1,5 +1,7 @@
 // Songs: one piece of music across releases (an album track, its single version, a remix, a DEMO).
-// Merging moves every track of the merged songs to the one kept and deletes the others.
+// Merging moves every track of the merged songs to the one kept and deletes the others. A piece that is not the
+// same song but comes from another one (a new arrangement with its own title, a movement, an XFD) stays a song of
+// its own and is linked to it (song_links, migration 0019).
 
 import { ChangeSet } from './changes';
 import { db } from './db';
@@ -18,6 +20,7 @@ export interface SongVersion {
   position: number;
   title: string;
   version_label: string | null;
+  recording_note: string | null;
   duration_ms: number | null;
 }
 
@@ -26,10 +29,10 @@ export async function versionsOf(songIds: string[]): Promise<SongVersion[]> {
   const { results } = await db()
     .prepare(
       `SELECT t.id AS track_id, t.song_id, r.id AS release_id, r.catalog_no, r.title AS release_title, r.release_date,
-              t.disc, t.position, t.title, t.version_label, t.duration_ms
+              t.disc, t.position, t.title, t.version_label, t.recording_note, t.duration_ms
        FROM tracks t JOIN releases r ON r.id = t.release_id
        WHERE t.song_id IN (SELECT value FROM json_each(?))
-       ORDER BY r.release_date NULLS LAST, r.catalog_no, t.disc, t.position`,
+       ORDER BY coalesce((SELECT min(e.release_date) FROM edition_tracks et JOIN editions e ON e.id = et.edition_id WHERE et.track_id = t.id), r.release_date) NULLS LAST, r.catalog_no, t.disc, t.position`,
     )
     .bind(JSON.stringify(songIds))
     .all<SongVersion>();
@@ -52,7 +55,7 @@ export interface SongSummary {
  */
 export async function mergeCandidates(): Promise<{ songs: SongSummary[]; reasons: string[] }[]> {
   const database = db();
-  const [{ results: songs }, { results: sameAudio }, { results: heard }, { results: listed }] = await Promise.all([
+  const [{ results: songs }, { results: sameAudio }, { results: heard }, { results: listed }, { results: linked }] = await Promise.all([
     database
       .prepare('SELECT s.id, s.title, count(t.id) AS n FROM songs s LEFT JOIN tracks t ON t.song_id = s.id GROUP BY s.id')
       .all<SongSummary>(),
@@ -77,7 +80,10 @@ export async function mergeCandidates(): Promise<{ songs: SongSummary[]; reasons
       .all<{ fa: string; fb: string; a: string; b: string }>(),
     database.prepare('SELECT DISTINCT t.song_id, et.edition_id FROM edition_tracks et JOIN tracks t ON t.id = et.track_id WHERE t.song_id IS NOT NULL')
       .all<{ song_id: string; edition_id: string }>(),
+    // Pairs whose relation an organizer has written down (another piece, or not the same one) are settled.
+    database.prepare('SELECT song_id AS a, related_id AS b FROM song_links').all<{ a: string; b: string }>(),
   ]);
+  const settled = new Set(linked.flatMap(({ a, b }) => [`${a}/${b}`, `${b}/${a}`]));
   const byId = new Map(songs.map((s) => [s.id, s]));
   const parent = new Map<string, string>();
   const find = (x: string): string => {
@@ -92,8 +98,15 @@ export async function mergeCandidates(): Promise<{ songs: SongSummary[]; reasons
   const byKey = new Map<string, string[]>();
   for (const s of songs.filter((s) => s.n > 0)) byKey.set(titleKey(s.title), [...(byKey.get(titleKey(s.title)) ?? []), s.id]);
   const note = (ids: string[], why: string) => {
-    for (const id of ids.slice(1)) union(ids[0], id);
-    for (const id of ids) reasons.set(id, (reasons.get(id) ?? new Set()).add(why));
+    const joined = new Set<string>();
+    for (const [i, a] of ids.entries()) {
+      for (const b of ids.slice(i + 1)) {
+        if (settled.has(`${a}/${b}`)) continue;
+        union(a, b);
+        joined.add(a).add(b);
+      }
+    }
+    for (const id of joined) reasons.set(id, (reasons.get(id) ?? new Set()).add(why));
   };
   for (const ids of byKey.values()) if (ids.length > 1) note(ids, N_('同名'));
   for (const { a, b } of sameAudio) if (byId.has(a) && byId.has(b)) note([a, b], N_('音频相同'));
@@ -136,8 +149,136 @@ export async function mergeSongs(actor: string, targetId: string, sourceIds: str
     .all<{ id: string; song_id: string }>();
   const cs = new ChangeSet(database, actor, summary('乐曲：{n} 首并入「{title}」', { n: sources.length, title: target.title }));
   for (const t of tracks) cs.updateKnown('track', { id: t.id }, t, { song_id: targetId });
+  await moveLinks(cs, sources, targetId);
   for (const id of sources) {
     if (!(await cs.delete('song', { id }))) throw new UserError('找不到乐曲 {id}', { id });
+  }
+  return cs.commit();
+}
+
+/** The links of merged songs go to the song kept; a link between two of them, or one already there, goes. */
+async function moveLinks(cs: ChangeSet, sources: string[], targetId: string): Promise<void> {
+  const { results } = await db()
+    .prepare(
+      `SELECT id, song_id, related_id, kind, note FROM song_links
+       WHERE song_id IN (SELECT value FROM json_each(?1)) OR related_id IN (SELECT value FROM json_each(?1)) OR song_id = ?2 OR related_id = ?2
+       ORDER BY created_at, id`,
+    )
+    .bind(JSON.stringify(sources), targetId)
+    .all<SongLinkRow>();
+  const moved = new Set(sources);
+  const to = (id: string) => (moved.has(id) ? targetId : id);
+  const seen = new Set<string>();
+  for (const l of results) {
+    const a = to(l.song_id);
+    const b = to(l.related_id);
+    const key = l.kind === 'related' || l.kind === 'distinct' ? [l.kind, ...[a, b].sort()].join('/') : `${l.kind}/${a}/${b}`;
+    if (a === b || seen.has(key)) await cs.delete('song_link', { id: l.id });
+    else if (a !== l.song_id || b !== l.related_id) cs.updateKnown('song_link', { id: l.id }, { ...l }, { song_id: a, related_id: b });
+    seen.add(key);
+  }
+}
+
+/** Links of songs about to be deleted (no track left): they go first, so that an undo brings both back. */
+export async function dropLinksOf(cs: ChangeSet, songIds: string[]): Promise<void> {
+  if (songIds.length === 0) return;
+  const { results } = await db()
+    .prepare('SELECT id FROM song_links WHERE song_id IN (SELECT value FROM json_each(?1)) OR related_id IN (SELECT value FROM json_each(?1))')
+    .bind(JSON.stringify(songIds))
+    .all<{ id: string }>();
+  for (const { id } of results) await cs.delete('song_link', { id });
+}
+
+// ------------------------------------------------------------------------------------------ relations
+
+export type SongLinkKind = 'based_on' | 'part_of' | 'medley' | 'related' | 'distinct';
+export const SONG_LINK_KINDS: readonly SongLinkKind[] = ['based_on', 'part_of', 'medley', 'related', 'distinct'];
+/** Kinds whose two ends read the same both ways. */
+export const SYMMETRIC_LINKS: readonly SongLinkKind[] = ['related', 'distinct'];
+
+export interface SongLinkRow {
+  id: string;
+  song_id: string;
+  related_id: string;
+  kind: SongLinkKind;
+  note: string | null;
+}
+
+/** One relation seen from a song: `out` when the song is the link's song_id («这首改编自 …»). */
+export interface SongRelation {
+  id: string;
+  kind: SongLinkKind;
+  out: boolean;
+  other: string;
+  note: string | null;
+}
+
+export async function relationsOf(database: D1Database, songId: string): Promise<SongRelation[]> {
+  const { results } = await database
+    .prepare('SELECT id, song_id, related_id, kind, note FROM song_links WHERE song_id = ?1 OR related_id = ?1 ORDER BY created_at, id')
+    .bind(songId)
+    .all<SongLinkRow>();
+  return results.map((l) => {
+    const out = l.song_id === songId;
+    return { id: l.id, kind: l.kind, out: out || SYMMETRIC_LINKS.includes(l.kind), other: out ? l.related_id : l.song_id, note: l.note };
+  });
+}
+
+/**
+ * Link two songs. `relation` is «kind:out» (this song is the link's song_id) or «kind:in» (the other one is);
+ * symmetric kinds ignore the direction.
+ */
+export async function linkSongs(actor: string, songId: string, otherId: string, relation: string, note: string | null): Promise<number> {
+  const [kind, dir] = relation.split(':') as [SongLinkKind, string | undefined];
+  if (!SONG_LINK_KINDS.includes(kind)) throw new UserError('未知的关系');
+  if (!otherId || otherId === songId) throw new UserError('请选择另一首乐曲');
+  const database = db();
+  const { results: found } = await database
+    .prepare('SELECT id, title FROM songs WHERE id IN (?, ?)')
+    .bind(songId, otherId)
+    .all<{ id: string; title: string }>();
+  const title = (id: string) => found.find((s) => s.id === id)?.title;
+  if (!title(songId) || !title(otherId)) throw new UserError('找不到乐曲');
+  const [a, b] = dir === 'in' && !SYMMETRIC_LINKS.includes(kind) ? [otherId, songId] : [songId, otherId];
+  const same = await database
+    .prepare(
+      `SELECT 1 FROM song_links WHERE kind = ?3 AND ((song_id = ?1 AND related_id = ?2) OR (?4 AND song_id = ?2 AND related_id = ?1))`,
+    )
+    .bind(a, b, kind, SYMMETRIC_LINKS.includes(kind) ? 1 : 0)
+    .first();
+  if (same) throw new UserError('这两首乐曲已经有这个关系');
+  const cs = new ChangeSet(database, actor, summary('乐曲关系：「{a}」与「{b}」', { a: title(a)!, b: title(b)! }));
+  cs.create('song_link', { id: newId('sl'), song_id: a, related_id: b, kind, note: note?.trim() || null });
+  return cs.commit();
+}
+
+export async function unlinkSongs(actor: string, songId: string, linkId: string): Promise<number> {
+  const database = db();
+  const link = await database
+    .prepare('SELECT l.id, a.title AS a, b.title AS b FROM song_links l JOIN songs a ON a.id = l.song_id JOIN songs b ON b.id = l.related_id WHERE l.id = ? AND ? IN (l.song_id, l.related_id)')
+    .bind(linkId, songId)
+    .first<{ id: string; a: string; b: string }>();
+  if (!link) throw new UserError('找不到这个关系');
+  const cs = new ChangeSet(database, actor, summary('乐曲关系：删除「{a}」与「{b}」的关系', { a: link.a, b: link.b }));
+  await cs.delete('song_link', { id: link.id });
+  return cs.commit();
+}
+
+/** Save the recording notes («BMS 版», «伴奏版») of a song's tracks: form fields track_id[] and recording_note[]. */
+export async function saveRecordingNotes(actor: string, songId: string, form: FormData): Promise<number> {
+  const ids = form.getAll('track_id').map(String);
+  const notes = form.getAll('recording_note').map((v) => String(v).trim());
+  if (ids.length !== notes.length) throw new UserError('表单内容不完整，请刷新后再试');
+  const database = db();
+  const { results } = await database
+    .prepare('SELECT id, recording_note FROM tracks WHERE song_id = ? AND id IN (SELECT value FROM json_each(?))')
+    .bind(songId, JSON.stringify(ids))
+    .all<{ id: string; recording_note: string | null }>();
+  const song = await database.prepare('SELECT title FROM songs WHERE id = ?').bind(songId).first<{ title: string }>();
+  const cs = new ChangeSet(database, actor, summary('乐曲：修改「{title}」各版本的录音说明', { title: song?.title ?? songId }));
+  for (const t of results) {
+    const note = notes[ids.indexOf(t.id)] || null;
+    if ((t.recording_note ?? null) !== note) cs.updateKnown('track', { id: t.id }, t, { recording_note: note });
   }
   return cs.commit();
 }
@@ -171,6 +312,7 @@ export async function deleteOrphans(actor: string): Promise<number> {
     .all<{ id: string }>();
   if (results.length === 0) return 0;
   const cs = new ChangeSet(database, actor, summary('乐曲：删除 {n} 首没有曲目的乐曲', { n: results.length }));
+  await dropLinksOf(cs, results.map((r) => r.id));
   for (const { id } of results) await cs.delete('song', { id });
   return cs.commit();
 }

@@ -166,14 +166,16 @@ export async function dropTrackRows(cs: ChangeSet, editionId: string, trackIds: 
   await dropSongs(cs, gone.map((t) => t.song_id).filter((s): s is string => !!s), [...goneIds]);
 }
 
-/** Songs no track is a version of once these tracks are gone, unless something was written for them by hand. */
+/** Songs no track is a version of once these tracks are gone, unless something was written for them by hand
+ * (a note, a translation, a relation to another song). */
 export async function dropSongs(cs: ChangeSet, songIds: string[], goneTracks: string[]): Promise<void> {
   if (songIds.length === 0) return;
   const { results } = await db()
     .prepare(
       `SELECT s.id FROM songs s WHERE s.id IN (SELECT value FROM json_each(?1)) AND coalesce(s.note, '') = ''
          AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.song_id = s.id AND t.id NOT IN (SELECT value FROM json_each(?2)))
-         AND NOT EXISTS (SELECT 1 FROM translations x WHERE x.entity = 'song' AND x.entity_id = s.id)`,
+         AND NOT EXISTS (SELECT 1 FROM translations x WHERE x.entity = 'song' AND x.entity_id = s.id)
+         AND NOT EXISTS (SELECT 1 FROM song_links l WHERE s.id IN (l.song_id, l.related_id))`,
     )
     .bind(JSON.stringify([...new Set(songIds)]), JSON.stringify(goneTracks))
     .all<{ id: string }>();

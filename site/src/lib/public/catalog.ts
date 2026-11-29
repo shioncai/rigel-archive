@@ -19,6 +19,9 @@ import { parseCover } from '../tags';
 import { loadTypes } from '../types';
 import { pagesFor } from './paths';
 import { OPEN_FILE, PREVIEW_EDGE, PUBLIC_EDITION, PUBLIC_RELEASE } from './rules';
+import { RELATION_LABELS, RELATION_ORDER } from '../song-relations';
+import type { SongLinkKind } from '../songs';
+import { titleKey } from '../titles';
 
 export interface Context {
   t: T;
@@ -144,6 +147,9 @@ export async function publicWorks(database: D1Database, ctx: Context): Promise<W
 // ------------------------------------------------------------------ tracks (乐曲页, random play)
 
 export interface TrackLine {
+  track: string; // the track entry (tracks.id)
+  note: string | null; // its recording note (乐曲页)
+  tagDate: string | null; // the date its tags give (a year or a day), when it reads as one
   file: string | null;
   title: string;
   sub: string;
@@ -160,7 +166,7 @@ export interface TrackLine {
 
 interface LineRow {
   edition_id: string; track_id: string; tags: string; cover: string | null; disc: number; position: number; duration_ms: number | null;
-  entry_title: string; version_label: string | null; entry_duration: number | null;
+  entry_title: string; version_label: string | null; recording_note: string | null; entry_duration: number | null;
   slot: string; edition_name: string; edition_date: string | null; edition_catalog: string | null;
   release_id: string; release_title: string; catalog_no: string | null; release_date: string | null;
 }
@@ -190,7 +196,7 @@ async function trackLines(database: D1Database, ctx: Context, where: string, bin
   const { results: rows } = await database
     .prepare(
       `SELECT et.edition_id, et.track_id, et.tags, et.cover, et.disc, et.position, et.duration_ms,
-              t.title AS entry_title, t.version_label, t.duration_ms AS entry_duration,
+              t.title AS entry_title, t.version_label, t.recording_note, t.duration_ms AS entry_duration,
               e.slot, e.name AS edition_name, e.release_date AS edition_date, e.catalog_no AS edition_catalog,
               r.id AS release_id, r.title AS release_title, r.catalog_no, r.release_date
        FROM edition_tracks et JOIN editions e ON e.id = et.edition_id JOIN releases r ON r.id = e.release_id JOIN tracks t ON t.id = et.track_id
@@ -245,7 +251,11 @@ async function trackLines(database: D1Database, ctx: Context, where: string, bin
     const editionName = types.editionLabel({ slot: r.slot, name: r.edition_name }, t);
     const fmt = f ? parseFormat(f.format) : {};
     const sources = f ? versions.get(f.id) ?? [] : [];
+    const tagged = tags.date?.[0] ?? tags.originaldate?.[0] ?? '';
     return {
+      track: r.track_id,
+      note: r.recording_note,
+      tagDate: /^(19[5-9]\d|20\d\d)(-\d\d(-\d\d)?)?$/.test(tagged) ? tagged : null,
       file: f?.id ?? null,
       title: tags.title?.[0] ?? trackTitle({ entry_title: r.entry_title, version_label: r.version_label, tags: r.tags }),
       sub: (tags.artist ?? []).join(' / '),
@@ -262,12 +272,91 @@ async function trackLines(database: D1Database, ctx: Context, where: string, bin
   });
 }
 
-/** A song (乐曲) and every public recording of it, oldest first; null when none is public. */
+/** One recording on a song page: a track entry of a work, with every public edition that carries it. */
+export interface SongRow {
+  line: TrackLine; // the edition that plays (the first one that can)
+  editions: { name: string; href: string }[];
+  date: string | null; // its earliest edition
+}
+
+/** Another song linked to this one (song_links), as the song page lists it. */
+export interface SongRelationLine {
+  label: string;
+  title: string;
+  href: string;
+  date: string | null;
+  n: number;
+  note: string | null;
+}
+
+/**
+ * A song (乐曲) and every public recording of it, oldest first, one row per track entry (a work's several
+ * editions of it share the row); the titles it also goes by; and the public songs linked to it. Null when no
+ * recording of it is public.
+ */
 export async function songPage(database: D1Database, songId: string, ctx: Context) {
   const song = await database.prepare('SELECT id, title, note FROM songs WHERE id = ?').bind(songId).first<{ id: string; title: string; note: string | null }>();
   if (!song) return null;
   const lines = await trackLines(database, ctx, 't.song_id = ?', [song.id], 'ORDER BY coalesce(e.release_date, r.release_date) NULLS LAST, r.catalog_no, e.sort, et.disc, et.position');
-  return lines.length ? { song, lines } : null;
+  if (!lines.length) return null;
+  const byTrack = new Map<string, SongRow>();
+  // A row's date is the earliest its editions give; a track's own date tag comes first, since a work that
+  // grew over the years (a web page of songs, a BMS collection) carries one date for all of them.
+  for (const l of lines) {
+    const date = l.tagDate || l.edition.date || null;
+    const row = byTrack.get(l.track);
+    if (!row) {
+      byTrack.set(l.track, { line: l, editions: [{ name: l.edition.name, href: l.href }], date });
+      continue;
+    }
+    row.editions.push({ name: l.edition.name, href: l.href });
+    if (!row.line.sources && l.sources) row.line = l;
+    if (date && (!row.date || date < row.date)) row.date = date;
+  }
+  const rows = [...byTrack.values()].sort((a, b) => (a.date ?? '~').localeCompare(b.date ?? '~'));
+  // Titles other than the song's own, brackets aside («Arkadia», «Lengsel - Eternal Mind -»).
+  const own = titleKey(song.title);
+  const aka = [...new Map(rows.map((r) => [titleKey(r.line.title), r.line.title])).entries()]
+    .filter(([k]) => k && k !== own)
+    .map(([, title]) => title);
+  return { song, rows, aka, relations: await songRelations(database, song.id, ctx) };
+}
+
+/** The public songs linked to a song, in RELATION_ORDER and then by their first recording. */
+async function songRelations(database: D1Database, songId: string, ctx: Context): Promise<SongRelationLine[]> {
+  const { results: links } = await database
+    .prepare(`SELECT song_id, related_id, kind, note FROM song_links WHERE (song_id = ?1 OR related_id = ?1) AND kind != 'distinct'`)
+    .bind(songId)
+    .all<{ song_id: string; related_id: string; kind: SongLinkKind; note: string | null }>();
+  if (links.length === 0) return [];
+  const others = links.map((l) => (l.song_id === songId ? l.related_id : l.song_id));
+  const { results: found } = await database
+    .prepare(
+      `SELECT s.id, s.title, count(DISTINCT t.id) AS n,
+              min(CASE WHEN json_extract(et.tags, '$.date[0]') GLOB '[12][0-9][0-9][0-9]*' THEN json_extract(et.tags, '$.date[0]')
+                       ELSE coalesce(e.release_date, r.release_date) END) AS first
+       FROM songs s JOIN tracks t ON t.song_id = s.id JOIN edition_tracks et ON et.track_id = t.id
+       JOIN editions e ON e.id = et.edition_id JOIN releases r ON r.id = e.release_id
+       WHERE s.id IN (SELECT value FROM json_each(?)) AND ${PUBLIC_RELEASE} AND ${PUBLIC_EDITION}
+       GROUP BY s.id`,
+    )
+    .bind(JSON.stringify([...new Set(others)]))
+    .all<{ id: string; title: string; first: string | null; n: number }>();
+  const info = new Map(found.map((x) => [x.id, x]));
+  const pages = pagesFor(ctx.lang);
+  return links
+    .map((l, i) => ({ l, other: info.get(others[i]), out: l.song_id === songId }))
+    .filter((x) => !!x.other)
+    .sort((a, b) => RELATION_ORDER.indexOf(a.l.kind) - RELATION_ORDER.indexOf(b.l.kind) || Number(b.out) - Number(a.out)
+      || (a.other!.first ?? '~').localeCompare(b.other!.first ?? '~'))
+    .map(({ l, other, out }) => ({
+      label: ctx.t(RELATION_LABELS[l.kind][out ? 'out' : 'in']),
+      title: other!.title,
+      href: pages.song(other!.id),
+      date: other!.first,
+      n: other!.n,
+      note: l.note,
+    }));
 }
 
 /** Tracks to play at random (首页 「随机播放」): playable ones only. */

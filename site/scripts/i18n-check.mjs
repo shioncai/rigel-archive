@@ -17,7 +17,7 @@ const PUBLIC = [
   'components/ReleaseView.astro', 'components/Player.astro', 'lib/public/', 'lib/release-view.ts', 'lib/track-info.ts', 'scripts/site.ts', 'scripts/player.ts',
 ];
 /** Constants of shared labels that public pages show by lookup (t(RELATION_TEXT[relation])). */
-const PUBLIC_LABELS = [['lib/editions.ts', 'RELATION_TEXT']];
+const PUBLIC_LABELS = [['lib/editions.ts', 'RELATION_TEXT'], ['lib/song-relations.ts', 'RELATION_LABELS']];
 
 const ROOT = new URL('../src/', import.meta.url).pathname;
 const CALL = /(?:\b(?:t|tr|N_|summary|summaryOf|new UserError|new ConfirmError)\(|\btranslateHtml\(\s*\w+\s*,)\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\$]|\\.)*`)/g;
