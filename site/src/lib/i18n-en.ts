@@ -157,7 +157,7 @@ export const EN: Record<string, string> = {
   '试听 {from}–{to}': 'Preview {from}–{to}',
   '试听准备中': 'Preview coming soon',
   // 乐曲关系 (song_links) and the song page
-  '其他标题': 'Also titled',
+  '其他标题：{titles}': 'Also titled: {titles}',
   '、': ', ',
   '相关乐曲': 'Related songs',
   '{n} 个收录版本': '{n} {n:recording|recordings}',

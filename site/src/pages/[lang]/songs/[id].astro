@@ -26,7 +26,7 @@ const item = (l: Line) => JSON.stringify({ file: l.file, title: l.title, sub: l.
       <div>
         <div class="kicker">{t('乐曲')}</div>
         <h1>{song.title}</h1>
-        {aka.length > 0 && <p class="aka">{t('其他标题')}：{aka.join(t('、'))}</p>}
+        {aka.length > 0 && <p class="aka">{t('其他标题：{titles}', { titles: aka.join(t('、')) })}</p>}
         <p class="lead">{t('{n} 个收录版本，出自 {m} 个作品', { n: rows.length, m: releases })}</p>
         {rows.some((r) => r.line.sources) && (
           <button type="button" class="button primary" data-play-all="#versions">
