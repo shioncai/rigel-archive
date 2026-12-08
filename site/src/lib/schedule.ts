@@ -2,7 +2,7 @@
 
 import { backupSettings, processor } from '../processor';
 import { readPending } from './embedded';
-import { failAbandoned, pendingCounts } from './processing';
+import { adoptCheckStatements, failAbandoned, pendingCounts } from './processing';
 
 // The other cron, every 10 minutes, starts the processing container when anything is waiting (it stops by itself).
 /** Every night at 04:17 in Japan: the encrypted backup. */
@@ -25,6 +25,11 @@ export function wakeAfter(locals: App.Locals, env: Env): void {
 /** Wake the container when there is work. */
 export async function wakeIfPending(env: Env): Promise<void> {
   await failAbandoned(env.DB);
+  try {
+    await env.DB.batch(adoptCheckStatements(env.DB));
+  } catch (e) {
+    console.error('taking earlier check results failed:', e instanceof Error ? e.message : e);
+  }
   const pending = await pendingCounts(env.DB);
   if (Object.values(pending).some((n) => n > 0)) await wakeProcessor(env);
 }

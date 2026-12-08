@@ -233,6 +233,39 @@ export async function claim(db: D1Database, task: Task, sha256: string, version:
 }
 
 /**
+ * Uploads of a content already checked (as another upload) take that check's result: the processing program
+ * writes it only to the uploads of the content waiting at the time, and does not check a content twice. When
+ * no upload holds the result any more (those were deleted), the check is forgotten and the content checked
+ * again. Run with every look for work (the 10-minute cron) and right after an upload; for one content, or all.
+ * For all, the uploads waiting for a check are found through their partial index (files_upload_queue):
+ * without it SQLite walks every upload, every 10 minutes.
+ */
+export function adoptCheckStatements(db: D1Database, sha256: string | null = null): D1PreparedStatement[] {
+  const waiting = sha256 ? 'files' : 'files INDEXED BY files_upload_queue';
+  const one = sha256 ? 'AND sha256 = ?1' : '';
+  // «+t.origin»: look the twins up by content (files_sha256), not among all uploads.
+  const held = (of: string) => `SELECT 1 FROM files t WHERE t.sha256 = ${of} AND +t.origin = 'upload' AND t.checked_at IS NOT NULL`;
+  const bind = (s: D1PreparedStatement) => (sha256 ? s.bind(sha256) : s);
+  return [
+    bind(db.prepare(
+      `UPDATE ${waiting} SET (format, pcm_md5, checked_at) = (
+         SELECT t.format, t.pcm_md5, strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM files t
+         WHERE t.sha256 = files.sha256 AND +t.origin = 'upload' AND t.checked_at IS NOT NULL ORDER BY t.checked_at DESC LIMIT 1)
+       WHERE origin = 'upload' AND checked_at IS NULL AND sha256 IS NOT NULL ${one}
+         AND EXISTS (SELECT 1 FROM media_tasks m WHERE m.sha256 = files.sha256 AND m.task = 'check' AND m.state = 'done'
+                     AND m.version >= ${TASK_VERSIONS.check})
+         AND EXISTS (${held('files.sha256')})`,
+    )),
+    bind(db.prepare(
+      `DELETE FROM media_tasks WHERE +task = 'check' AND +state = 'done'
+         AND sha256 IN (SELECT sha256 FROM ${waiting} WHERE origin = 'upload' AND checked_at IS NULL AND sha256 IS NOT NULL
+                        AND blob_key IS NOT NULL ${one})
+         AND NOT EXISTS (${held('media_tasks.sha256')})`,
+    )),
+  ];
+}
+
+/**
  * Claims that lapsed on the last try (the container was restarted or stopped three times while working on
  * the content) would otherwise sit as "running" for ever, neither waiting nor failed: mark them failed so
  * that they show up in the failed list and can be retried from there. Run by the 10-minute cron.

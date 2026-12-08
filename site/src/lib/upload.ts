@@ -10,6 +10,7 @@ import { N_, summary, UserError } from './i18n';
 import { newId } from './ids';
 import { suggestedPlace } from './inbox';
 import { Places, freeFileName, markEditionsCollected, placePatch } from './locations';
+import { adoptCheckStatements } from './processing';
 
 export interface UploadInput {
   batch: string; // one upload session = one revision batch, undone together
@@ -145,6 +146,8 @@ export async function registerUpload(db: D1Database, media: R2Bucket, actor: str
   cs.create('file', row);
   // Records of this content that never had it stored (合辑 files imported without their bytes) get it too.
   cs.push(fillMissing(db, input.sha256, input.size));
+  // A content checked before (uploaded earlier) is not checked again: the file takes that check's result.
+  cs.push(...adoptCheckStatements(db, input.sha256));
   await cs.commit();
   return { id, renamed };
 }
@@ -214,6 +217,7 @@ export async function replaceFile(
     state: old.state === 'published' ? 'classified' : old.state,
     note: `替换 ${old.name}`, uploaded_by: actor, replaces: old.id,
   });
+  cs.push(...adoptCheckStatements(db, input.sha256));
   await cs.commit();
   return id;
 }
