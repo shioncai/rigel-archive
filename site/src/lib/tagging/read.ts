@@ -3,7 +3,7 @@
 // PICTURE blocks), MP3 (ID3v2.2–2.4, APEv2, ID3v1), WAV (RIFF INFO and an id3 chunk), AIFF (ID3 chunk),
 // MP4 / M4A (the iTunes item list) and Ogg Vorbis / Opus (Vorbis comments with embedded pictures).
 
-import { concat, imageSize } from './bytes';
+import { concat, imageSize, isImage } from './bytes';
 import { parseVorbisComment, pictureImage, pictureType } from './flac';
 import { apeTag, addValue, id3Tag, mp4Tag, riffTag, splitNumber, splitPerformer, vorbisTag, PERFORMER, type Tags } from './names';
 
@@ -62,10 +62,17 @@ function empty(format: string): Embedded {
   return { format, native: [], tags: {}, pictures: [] };
 }
 
+/**
+ * A picture the file carries, if it is one: a download tool that could not fetch the artwork may embed what
+ * the server answered instead (SoundCloud m4a captures carry «not found: 403 Forbidden» as their cover).
+ */
 function picture(image: Uint8Array, mime: string, type: number, description: string): Picture | null {
-  if (image.length === 0) return null;
+  if (!isImage(image)) return null;
   return { image: image.slice(), mime: imageSize(image)?.mime ?? mime, type, description };
 }
+
+/** How the file's own list shows a picture item. */
+const held = (p: Picture | null | undefined) => (p ? '<picture>' : '<not a picture>');
 
 // ------------------------------------------------------------------------------------------ Vorbis comments
 
@@ -73,26 +80,28 @@ function fromVorbis(out: Embedded, fields: [string, string][]) {
   for (const [key, value] of fields) {
     const k = key.toUpperCase();
     if (k === 'METADATA_BLOCK_PICTURE') {
+      let p: Picture | null = null;
       try {
         const body = Uint8Array.from(atob(value.trim()), (c) => c.charCodeAt(0));
         const img = pictureImage(body);
-        const p = img && picture(img.image, img.mime, pictureType(body), '');
+        p = img && picture(img.image, img.mime, pictureType(body), '');
         if (p) out.pictures.push(p);
       } catch {
         // not base64
       }
-      out.native.push([key, '<picture>']);
+      out.native.push([key, held(p)]);
       continue;
     }
     if (k === 'COVERART') {
+      let p: Picture | null = null;
       try {
         const image = Uint8Array.from(atob(value.trim()), (c) => c.charCodeAt(0));
-        const p = picture(image, fields.find(([x]) => x.toUpperCase() === 'COVERARTMIME')?.[1] ?? 'image/jpeg', 3, '');
+        p = picture(image, fields.find(([x]) => x.toUpperCase() === 'COVERARTMIME')?.[1] ?? 'image/jpeg', 3, '');
         if (p) out.pictures.push(p);
       } catch {
         // not base64
       }
-      out.native.push([key, '<picture>']);
+      out.native.push([key, held(p)]);
       continue;
     }
     out.native.push([key, value]);
@@ -216,19 +225,19 @@ const V22: Record<string, string> = {
 
 function fromId3Frame(out: Embedded, id: string, data: Uint8Array, major: number, v22: string) {
   if (id === 'APIC') {
+    let p: Picture | null;
     if (v22 === 'PIC') {
       const format = ascii(data, 1, 3).toUpperCase();
       const d = id3String(data, 5, data[0]);
-      const p = picture(data.subarray(d.next), format === 'PNG' ? 'image/png' : 'image/jpeg', data[4], d.text);
-      if (p) out.pictures.push(p);
+      p = picture(data.subarray(d.next), format === 'PNG' ? 'image/png' : 'image/jpeg', data[4], d.text);
     } else {
       const mime = id3String(data, 1, 0);
       const type = data[mime.next] ?? 0;
       const d = id3String(data, mime.next + 1, data[0]);
-      const p = picture(data.subarray(d.next), mime.text, type, d.text);
-      if (p) out.pictures.push(p);
+      p = picture(data.subarray(d.next), mime.text, type, d.text);
     }
-    out.native.push([id, '<picture>']);
+    if (p) out.pictures.push(p);
+    out.native.push([id, held(p)]);
     return;
   }
   if (id === 'TXXX') {
@@ -555,7 +564,7 @@ async function readMp4(read: Read, size: number): Promise<Embedded> {
       if (name === 'covr') {
         const p = picture(payload, kind === 14 ? 'image/png' : 'image/jpeg', 3, '');
         if (p) out.pictures.push(p);
-        out.native.push(['covr', '<picture>']);
+        out.native.push(['covr', held(p)]);
         continue;
       }
       if (name === 'trkn' || name === 'disk') {

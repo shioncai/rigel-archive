@@ -59,7 +59,7 @@ export interface EdPicture {
   key: string; // file:<id> or picture:<sha256>
   src: string;
   full: string;
-  label: string; // «扫图/01 封面.jpg» (its folders below the edition), or «曲目自带»
+  label: string; // «扫图/01 封面.jpg» (its folders below the edition), or «曲目自带»; from another edition, that edition first
   width: number | null;
   height: number | null;
   mime: string;
@@ -112,6 +112,18 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 }
 
+interface ImageFile {
+  id: string;
+  name: string;
+  download_name: string | null;
+  ext: string;
+  size: number;
+  sha256: string | null;
+  blob_key: string | null;
+  folder_id: string | null;
+  format: string | null;
+}
+
 interface RawRow {
   id: string;
   disc: number;
@@ -156,10 +168,11 @@ export async function editorData(edition: EditionRow, release: ReleaseRow, place
          WHERE edition_id = ? AND kind = 'image' AND sealed_in IS NULL AND state != 'ignored' ORDER BY folder_id, coalesce(download_name, name)`,
       )
       .bind(edition.id)
-      .all<{ id: string; name: string; download_name: string | null; ext: string; size: number; sha256: string | null; blob_key: string | null; folder_id: string | null; format: string | null }>(),
+      .all<ImageFile>(),
   ]);
-  const home = places.editionFolder(edition.id);
-  const pathOf = (folderId: string | null) => {
+  /** A folder's path below an edition's own folder (this one's by default). */
+  const pathOf = (folderId: string | null, editionId = edition.id) => {
+    const home = places.editionFolder(editionId);
     if (!folderId || !home || folderId === home.id) return '';
     const chain = places.chain(`fd:${folderId}`);
     return chain.slice(chain.indexOf(`fd:${home.id}`) + 1).map((k) => places.name(k, t)).join('/');
@@ -200,33 +213,55 @@ export async function editorData(edition: EditionRow, release: ReleaseRow, place
     files: Object.values(files).filter((f) => f.track_id === r.track_id && !notTracks.has(f.id)).sort((a, b) => rank(a) - rank(b)).map((f) => f.id),
   }));
   const linked = new Set(rows.flatMap((r) => r.files));
-  // Pictures: the edition's picture files (with their place below it), then the pictures its audio carries.
-  const derived = await derivedFor(database, images.results.map((i) => i.sha256));
-  const pictures: EdPicture[] = images.results.map((i) => {
-    const fmt = parseFormat(i.format);
-    const original = i.blob_key ? `/admin/media/${i.blob_key}` : '';
-    const d = i.sha256 ? derived.get(i.sha256) : undefined;
-    const path = pathOf(i.folder_id);
-    const small = /^(jpe?g|png)$/i.test(i.ext) && i.size < COVER_MAX;
-    return {
-      key: `file:${i.id}`, src: imageSrc(original || null, d, 640) ?? original, full: original, label: `${path ? `${path}/` : ''}${i.download_name || i.name}`,
-      width: fmt.width ?? null, height: fmt.height ?? null, mime: i.ext.toLowerCase() === 'png' ? 'image/png' : `image/${i.ext.toLowerCase()}`,
-      size: i.size, embeddable: small || !!d?.get('embed'), tracks: 0, kind: 'file',
-    };
-  });
+  // Pictures: the edition's picture files (with their place below it), then the pictures its audio carries,
+  // then the covers rows chose from another edition of the release (its picture file, a picture its audio carries).
   const counts = new Map<string, number>();
   for (const f of audio) {
     const e = f.sha256 ? own.get(f.sha256) : undefined;
     for (const p of e?.pictures ?? []) counts.set(p.sha256, (counts.get(p.sha256) ?? 0) + 1);
   }
-  const info = await picturesFor([...counts.keys()]);
-  for (const [sha, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+  const ownFiles = new Set(images.results.map((i) => i.id));
+  const otherFiles = [...new Set(rows.map((r) => r.cover?.file).filter((id): id is string => !!id && !ownFiles.has(id)))];
+  const otherPictures = [...new Set(rows.map((r) => r.cover?.picture).filter((sha): sha is string => !!sha && !counts.has(sha)))];
+  const [{ results: others }, { results: carriers }] = otherFiles.length || otherPictures.length
+    ? await database.batch([
+      database.prepare(`SELECT id, name, download_name, ext, size, sha256, blob_key, folder_id, format, edition_id FROM files WHERE id IN (SELECT value FROM json_each(?))`)
+        .bind(JSON.stringify(otherFiles)),
+      database.prepare(
+        `SELECT json_extract(j.value, '$.sha256') AS sha, min(f.edition_id) AS edition_id FROM files f JOIN embedded m ON m.sha256 = f.sha256, json_each(m.pictures) j
+         WHERE f.release_id = ? AND f.kind = 'audio' AND json_extract(j.value, '$.sha256') IN (SELECT value FROM json_each(?)) GROUP BY 1`,
+      ).bind(release.id, JSON.stringify(otherPictures)),
+    ]) as [D1Result<ImageFile & { edition_id: string | null }>, D1Result<{ sha: string; edition_id: string | null }>]
+    : [{ results: [] }, { results: [] }];
+  const editionName = (id: string | null) => {
+    const e = id ? places.editions.get(id) : undefined;
+    return e ? places.editionLabel(e, t) : '';
+  };
+  const derived = await derivedFor(database, [...images.results, ...others].map((i) => i.sha256));
+  const fromFile = (i: ImageFile, where: string): EdPicture => {
+    const fmt = parseFormat(i.format);
+    const original = i.blob_key ? `/admin/media/${i.blob_key}` : '';
+    const d = i.sha256 ? derived.get(i.sha256) : undefined;
+    const small = /^(jpe?g|png)$/i.test(i.ext) && i.size < COVER_MAX;
+    return {
+      key: `file:${i.id}`, src: imageSrc(original || null, d, 640) ?? original, full: original, label: `${where ? `${where}/` : ''}${i.download_name || i.name}`,
+      width: fmt.width ?? null, height: fmt.height ?? null, mime: i.ext.toLowerCase() === 'png' ? 'image/png' : `image/${i.ext.toLowerCase()}`,
+      size: i.size, embeddable: small || !!d?.get('embed'), tracks: 0, kind: 'file',
+    };
+  };
+  const pictures: EdPicture[] = images.results.map((i) => fromFile(i, pathOf(i.folder_id)));
+  const info = await picturesFor([...counts.keys(), ...otherPictures]);
+  const fromPicture = (sha: string, n: number, label: string): EdPicture => {
     const p = info.get(sha);
-    pictures.push({
-      key: `picture:${sha}`, src: pictureUrl(sha), full: pictureUrl(sha), label: t('曲目自带'), width: p?.width ?? null, height: p?.height ?? null,
+    return {
+      key: `picture:${sha}`, src: pictureUrl(sha), full: pictureUrl(sha), label, width: p?.width ?? null, height: p?.height ?? null,
       mime: p?.mime ?? 'image/jpeg', size: p?.size ?? 0, embeddable: (p?.size ?? 0) < COVER_MAX, tracks: n, kind: 'embedded',
-    });
-  }
+    };
+  };
+  for (const [sha, n] of [...counts].sort((a, b) => b[1] - a[1])) pictures.push(fromPicture(sha, n, t('曲目自带')));
+  for (const i of others) pictures.push(fromFile(i, [editionName(i.edition_id), pathOf(i.folder_id, i.edition_id ?? '')].filter(Boolean).join('/')));
+  const carrier = new Map(carriers.map((c) => [c.sha, c.edition_id]));
+  for (const sha of otherPictures) pictures.push(fromPicture(sha, 0, [editionName(carrier.get(sha) ?? null), t('曲目自带')].filter(Boolean).join('/')));
   const tagText = (name: string) => {
     const l = tagLabel(name);
     return l.role !== undefined ? t(l.text, { role: l.role }) : t(l.text);

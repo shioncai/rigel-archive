@@ -556,7 +556,7 @@ export function initEditor(data: EditorData) {
       grid.innerHTML = shownPics.length
         ? shownPics.map((p) => `<button type="button" class="pick ${chosen === p.key ? 'on' : ''}" data-key="${esc(p.key)}" ${p.embeddable ? '' : `disabled title="${esc(t('只能嵌入 JPEG / PNG（或已生成缩小副本的大图）'))}"`}>
             <img src="${esc(p.src)}" alt="" loading="lazy" />
-            <b>${esc(p.kind === 'embedded' ? t('曲目自带（{n} 个文件）', { n: p.tracks }) : p.label)}</b>
+            <b>${esc(p.kind === 'embedded' && p.tracks ? t('曲目自带（{n} 个文件）', { n: p.tracks }) : p.label)}</b>
             <span class="muted">${esc([p.width && p.height ? `${p.width}×${p.height}` : '', p.mime.replace('image/', '').toUpperCase(), p.size ? size(p.size) : ''].filter(Boolean).join(' · '))}</span>
           </button>`).join('')
         : `<p class="muted">${esc(tab === 'file' ? t('这个版本里还没有图片。可以上传，或把扫图放进这个版本。') : t('曲目都没有自带封面。'))}</p>`;
@@ -641,7 +641,7 @@ export function initEditor(data: EditorData) {
     const file = mainFile(row);
     const ownCover = file?.cover ? pics.get(`picture:${file.cover}`) : undefined;
     const newCover = coverKey(row) ? pics.get(coverKey(row)!) : undefined;
-    const picText = (p: EdPicture | undefined) => (p ? `${p.kind === 'embedded' ? t('曲目自带') : p.label}${p.width ? ` ${p.width}×${p.height}` : ''}` : '—');
+    const picText = (p: EdPicture | undefined) => (p ? `${p.label}${p.width ? ` ${p.width}×${p.height}` : ''}` : '—');
     for (const name of onlineNames()) if (proposal(row, name) && !names.includes(name)) names.push(name);
     const trs = names.map((name) => {
       const st = status(row, name);

@@ -31,6 +31,13 @@ export function u64le(n: number): Uint8Array {
   return concat([u32le(lo), u32le(hi)]);
 }
 
+/** Whether these bytes are a picture browsers show (JPEG, PNG, GIF, WebP or BMP), by their first bytes. */
+export function isImage(b: Uint8Array): boolean {
+  const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+  return imageSize(b) !== null || ascii(0, 4) === 'GIF8' || (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP')
+    || (ascii(0, 2) === 'BM' && b.length >= 26);
+}
+
 /** Width and height of a JPEG or PNG, when they can be read. */
 export function imageSize(b: Uint8Array): { width: number; height: number; mime: string } | null {
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
