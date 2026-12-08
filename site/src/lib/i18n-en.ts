@@ -91,6 +91,7 @@ export const EN: Record<string, string> = {
   '{n} 曲': '{n} {n:track|tracks}',
   '{n} 张': '{n} {n:image|images}',
   '{n} 个视频': '{n} {n:video|videos}',
+  '{n} 个文件': '{n} {n:file|files}',
   '正在播放': 'Now playing',
   '收起': 'Close',
   '展开播放页': 'Open now playing',

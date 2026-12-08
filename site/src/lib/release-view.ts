@@ -47,18 +47,36 @@ export interface Line {
   /** A preview clip is wanted but not cut yet. */
   preparing: boolean;
 }
-export interface Picture { href: string; thumb: string; caption: string }
 export interface Video {
   id: string; name: string; poster: string | null; sources: Source[];
   seconds: number | null; width: number | null; height: number | null;
   spec: string | null; // «1080p»
 }
-export interface Doc { name: string; size: string; view: string | null; download: string | null; listed: boolean }
-/** Audio that is not one of the tracks (a whole-disc rip, an XFD): played and downloaded like a track's file. */
-export interface Sound extends Pick<Line, 'title' | 'sub' | 'seconds' | 'cover' | 'sources' | 'file' | 'clip' | 'preparing'> {
-  name: string; size: string; download: string | null; listed: boolean;
+/** Audio that is not one of the tracks (a whole-disc rip, an XFD): played like a track. */
+export type Sound = Pick<Line, 'title' | 'sub' | 'seconds' | 'cover' | 'sources' | 'file' | 'clip' | 'preparing'>;
+/** One of an edition's other files (its attachments), as its row shows it: no preview, only what it is. */
+export interface AttachedFile {
+  kind: 'audio' | 'image' | 'video' | 'text' | 'file';
+  name: string;
+  info: string | null; // a length, a picture's size, a video's length and height
+  size: string; // 「只列条目」 for a file only listed
+  listed: boolean;
+  /** Opens over the page: a picture, a text file. */
+  view: string | null;
+  download: string | null;
+  /** Audio: played by the player like a track. */
+  sound: Sound | null;
+  /** A video to play over the page. */
+  video: Video | null;
 }
-export interface Attachments { label: string; sounds: Sound[]; pictures: (Picture | { name: string })[]; videos: Video[]; docs: Doc[] }
+/** A folder of the attachments: its folders, then its files, each by name; the page shows it closed. */
+export interface AttachedFolder {
+  name: string;
+  count: number; // files in it, its folders' included
+  size: string; // what they come to
+  folders: AttachedFolder[];
+  files: AttachedFile[];
+}
 export interface ChosenView {
   id: string;
   name: string; // «CD 抓轨 · 初版»
@@ -80,7 +98,8 @@ export interface ChosenView {
   /** The edition's files the page does not show or play (rights not set; third-party audio). */
   hidden: number;
   withTracks: boolean;
-  attachments: Attachments[];
+  /** The edition's files that are not its tracks, from its own folder down (null: none). */
+  attachments: AttachedFolder | null;
   download: string | null; // null: no download here (the public site's come with accounts, 第 3 阶段)
   /** Some of the edition's files may be downloaded (by members, once accounts come). */
   downloadable: boolean;
@@ -400,65 +419,79 @@ export async function loadReleaseView(
     [t('来源'), chosen.source],
   ] as [string, string | null][]).filter((c): c is [string, string] => !!c[1]);
 
-  // Attachments: the edition's files that are not its tracks, by folder (audio playable like the tracks,
-  // images as a gallery). The files directly in the edition's folder come first, then each folder below it
-  // by its path (as the organizers made them); a single group needs no heading. An .lrc named like an audio
-  // file beside it is that track's lyrics (shown in 正在播放, lib/sidecar.ts), not an attachment.
+  // Attachments: the edition's files that are not its tracks, as the folders the organizers made below the
+  // edition's own folder. Each file is one row without a preview: audio plays like the tracks, pictures, text
+  // files and videos open over the page. An .lrc named like an audio file beside it is that track's lyrics
+  // (shown in 正在播放, lib/sidecar.ts), not an attachment.
   const home = places.editionFolder(chosen.id);
-  const folderPath = (folderId: string | null) => {
-    if (!folderId || !home || folderId === home.id) return '';
+  /** The folders from the edition's own one down to a file's (keys; none for the edition's own). */
+  const foldersTo = (folderId: string | null) => {
+    if (!folderId || !home || folderId === home.id) return [];
     const chain = places.chain(`fd:${folderId}`);
-    return chain.slice(chain.indexOf(`fd:${home.id}`) + 1).map((k) => places.name(k, t)).join(' / ');
+    return chain.slice(chain.indexOf(`fd:${home.id}`) + 1);
   };
   const leadIds = new Set(lead.map((v) => v.id));
   const others = mine.filter((f) => !leadIds.has(f.id) && !isLyricsOf(f, audio)
     && (f.kind !== 'audio' || f.role === EXTRA_AUDIO || (rows.length > 0 && !raws.some((l) => l.row.track_id === f.track_id))));
-  const groups = [...new Set(others.map((f) => folderPath(f.folder_id)))].sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
-  const attachments: Attachments[] = groups.map((g) => {
-    const inGroup = others.filter((f) => folderPath(f.folder_id) === g);
-    const videos = inGroup.filter((f) => f.kind === 'video' && open(f)).map(videoOf).filter((v) => v.sources.length > 0);
-    return {
-      label: groups.length > 1 ? g : '',
-      sounds: inGroup.filter((f) => f.kind === 'audio').map((f) => {
-        const listed = !open(f);
-        const sources = playable(f) ? versionsOf(f) : null;
-        const e = f.sha256 && showsCover(f) ? own.get(f.sha256) : undefined;
-        const name = f.download_name || f.name;
-        return {
-          name,
+  const attached = (f: F): AttachedFile => {
+    const name = f.download_name || f.name;
+    const fmt = parseFormat(f.format);
+    const listed = !open(f);
+    const row: AttachedFile = {
+      kind: 'file', name, info: null, size: listed ? t('只列条目') : formatBytes(f.size), listed,
+      view: null, download: !listed && access(f).download ? links.fileDownload(f) : null, sound: null, video: null,
+    };
+    if (f.kind === 'audio') {
+      const sources = playable(f) ? versionsOf(f) : null;
+      const e = f.sha256 && showsCover(f) ? own.get(f.sha256) : undefined;
+      return {
+        ...row, kind: 'audio', info: fmt.duration ? clock(fmt.duration) : null,
+        sound: {
           title: e?.tags.title?.[0] ?? name.replace(/\.[^.]+$/, ''),
           sub: (e?.tags.artist ?? []).join(' / '),
-          seconds: parseFormat(f.format).duration ?? null,
+          seconds: fmt.duration ?? null,
           cover: e?.cover ? picture(e.cover) : null,
           sources,
           file: sources ? f.id : null,
           clip: sources && access(f).play === 'clip' ? (sources.find((v) => v.span)?.span ?? null) : null,
           preparing: !sources && !listed && access(f).play === 'clip',
-          size: listed ? t('只列条目') : formatBytes(f.size),
-          download: !listed && access(f).download ? links.fileDownload(f) : null,
-          listed,
-        };
-      }),
-      pictures: inGroup.filter((f) => f.kind === 'image').map((f) => {
-        const href = imageUrl(f, 1600);
-        const fmt = parseFormat(f.format);
-        return href
-          ? { href, thumb: imageUrl(f, 640) ?? href, caption: `${f.download_name || f.name}${fmt.width ? ` · ${fmt.width}×${fmt.height}` : ''}` }
-          : { name: f.download_name || f.name };
-      }),
-      videos,
-      docs: inGroup.filter((f) => f.kind !== 'image' && f.kind !== 'audio' && !videos.some((v) => v.name === (f.download_name || f.name))).map((f) => {
-        const listed = !open(f);
-        return {
-          name: f.download_name || f.name,
-          size: listed ? t('只列条目') : formatBytes(f.size),
-          view: !listed && readable(f) ? urls.original(f, false) : null,
-          download: !listed && !readable(f) && access(f).download ? links.fileDownload(f) : null,
-          listed,
-        };
-      }),
-    };
+        },
+      };
+    }
+    // Pictures are only looked at, as before (no download link).
+    if (f.kind === 'image') return { ...row, kind: 'image', info: fmt.width ? `${fmt.width}×${fmt.height}` : null, view: imageUrl(f, 1600), download: null };
+    if (f.kind === 'video') {
+      const video = open(f) ? videoOf(f) : null;
+      const info = [fmt.duration ? clock(fmt.duration) : null, video?.spec].filter(Boolean).join(' · ') || null;
+      return video && video.sources.length > 0 ? { ...row, kind: 'video', info, video, download: null } : { ...row, kind: 'video', info };
+    }
+    if (readable(f)) return { ...row, kind: 'text', view: listed ? null : urls.original(f, false), download: null };
+    return row;
+  };
+  const nameOrder = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ja', { numeric: true });
+  type Node = AttachedFolder & { bytes: number; below: Map<string, Node> };
+  const node = (name: string): Node => ({ name, count: 0, size: '', bytes: 0, folders: [], files: [], below: new Map() });
+  const top = node('');
+  for (const f of others) {
+    let at = top;
+    top.count++;
+    top.bytes += f.size ?? 0;
+    for (const key of foldersTo(f.folder_id)) {
+      let next = at.below.get(key);
+      if (!next) at.below.set(key, (next = node(places.name(key, t))));
+      next.count++;
+      next.bytes += f.size ?? 0;
+      at = next;
+    }
+    at.files.push(attached(f));
+  }
+  // Folders first, then files, each by name (as a file manager lists them).
+  const settle = (n: Node): AttachedFolder => ({
+    name: n.name, count: n.count, size: formatBytes(n.bytes),
+    folders: [...n.below.values()].map(settle).sort(nameOrder),
+    files: n.files.sort(nameOrder),
   });
+  const attachments = others.length ? settle(top) : null;
 
   view.chosen = {
     id: chosen.id,

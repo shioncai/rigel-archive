@@ -1,13 +1,15 @@
 ---
 // The album page (作品页) of a release, drawn from lib/release-view.ts: on the left the collected editions
 // (each with its own address), on the right the chosen one — covers, information, tracks that play only its
-// own files, attachments (their audio plays too) — or 「版本对照」. An edition of videos only (a PV) shows
-// them in the cover's place. On a phone the editions become a row of buttons above.
+// own files, attachments as closed folders (components/site/AttachedFiles.astro; their audio plays too) — or
+// 「版本对照」. An edition of videos only (a PV) shows them in the cover's place. On a phone the editions
+// become a row of buttons above.
 // The page around it (its <html>, colours, the player) is the caller's: the public site's layouts/Site.astro,
 // or the admin's pages/admin/releases/[id]/preview.astro. Tracks play in components/Player.astro.
 import { RELATION_MARK, RELATION_TEXT } from '../lib/editions';
 import { withParams } from '../lib/format';
 import { formatClock, type Line, type ReleaseView } from '../lib/release-view';
+import AttachedFiles from './site/AttachedFiles.astro';
 
 interface Props {
   view: ReleaseView;
@@ -181,72 +183,14 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
               </section>
             )}
 
-            {!chosen.withTracks && chosen.videos.length === 0 && chosen.attachments.length === 0 && (
+            {!chosen.withTracks && chosen.videos.length === 0 && !chosen.attachments && (
               <p class="muted">{chosen.hidden ? t('这个版本的文件暂不公开。') : t('这个版本还没有收录文件。')}</p>
             )}
 
-            {chosen.attachments.length > 0 && (
+            {chosen.attachments && (
               <section>
                 <h2 class="sec">{chosen.withTracks ? t('附件') : t('文件')}</h2>
-                {chosen.attachments.map((g) => (
-                  <>
-                    {g.label && <div class="group">{g.label}</div>}
-                    {g.sounds.length > 0 && (
-                      <table class="sounds" data-queue>
-                        <tbody>
-                          {g.sounds.map((s) => (
-                            <tr data-track={s.sources ? item(s) : undefined} data-file={s.file ?? undefined}>
-                              <td>
-                                {s.name}
-                                {s.clip && <span class="clip-mark" title={t('只能试听这一段')}>{t('试听 {from}–{to}', { from: formatClock(s.clip[0]), to: formatClock(s.clip[1]) })}</span>}
-                                {s.preparing && <span class="clip-mark muted">{t('试听准备中')}</span>}
-                              </td>
-                              <td class="time">{s.seconds ? formatClock(s.seconds) : ''}</td>
-                              <td class="muted" style="width:6em">{s.size}</td>
-                              {g.sounds.some((x) => x.download) && <td style="width:4em">{s.download ? <a href={s.download}>{t('下载')}</a> : null}</td>}
-                              <td class="play">{s.sources ? <button type="button" class="play" data-play aria-label={t('播放 {title}', { title: s.title })}><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg></button> : null}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                    {g.videos.length > 0 && (
-                      <div class="videos">
-                        {g.videos.map((v) => (
-                          <figure>
-                            <video controls preload="none" poster={v.poster ?? undefined} playsinline>
-                              {v.sources.map((s) => <source src={s.src} type={s.type} />)}
-                            </video>
-                            <figcaption>{v.name}</figcaption>
-                          </figure>
-                        ))}
-                      </div>
-                    )}
-                    {g.pictures.length > 0 && (
-                      <div class="gallery">
-                        {g.pictures.map((p) => ('href' in p ? (
-                          <a href={p.href} data-view="image">
-                            <img src={p.thumb} alt="" loading="lazy" />
-                            {p.caption}
-                          </a>
-                        ) : <span class="muted">{p.name}</span>))}
-                      </div>
-                    )}
-                    {g.docs.length > 0 && (
-                      <table class="docs">
-                        <tbody>
-                          {g.docs.map((d) => (
-                            <tr>
-                              <td>{d.name}</td>
-                              <td class="muted" style="width:6em">{d.size}</td>
-                              <td style="width:4em">{d.view ? <a href={d.view} data-view="text">{t('查看')}</a> : d.download ? <a href={d.download}>{t('下载')}</a> : null}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </>
-                ))}
+                <AttachedFiles folder={chosen.attachments} track={item} />
               </section>
             )}
           </>
@@ -323,19 +267,23 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
   .release .clip-mark.muted { color: var(--muted); }
   .release button.play { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; display: inline-grid; place-items: center; padding: 0; }
   .release button.play svg { width: 16px; height: 16px; fill: currentColor; }
-  .release button.play .i-pause, .release tr.playing button.play .i-play { display: none; }
-  .release tr.playing button.play .i-pause { display: block; }
-  .release tr.now td { background: var(--now); }
-  .release tr.now button.play { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  .release .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
-  .release .gallery a { display: block; color: var(--muted); font-size: 12px; text-decoration: none; overflow-wrap: anywhere; }
-  .release .gallery img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; background: var(--blank); display: block; margin-bottom: 4px; }
-  .release .videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-top: 10px; }
-  .release .videos figure { margin: 0; }
-  .release .videos video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; display: block; }
-  .release .videos figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
-  .release .group { margin-top: 14px; font-size: 13px; color: var(--muted); }
-  .release .docs td, .release .sounds td { font-size: 14px; overflow-wrap: anywhere; }
+  .release button.play .i-pause, .release .playing button.play .i-play { display: none; }
+  .release .playing button.play .i-pause { display: block; }
+  .release tr.now td, .release .at-row.now { background: var(--now); }
+  .release .now button.play { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  /* 附件 (components/site/AttachedFiles.astro): rows of one grid, so the columns line up at every depth. */
+  .release .at-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 7.5em 6em 6.5em; gap: 8px; align-items: center; min-height: 40px; padding: 4px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .release .at-in { padding-left: 20px; }
+  .release summary.at-row { cursor: pointer; list-style: none; }
+  .release summary.at-row::-webkit-details-marker { display: none; }
+  .release summary.at-row:hover { background: var(--now); }
+  .release .at-ic { display: flex; justify-content: flex-end; gap: 2px; color: var(--muted); }
+  .release .at-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+  .release .at-ic svg.at-chev { width: 14px; height: 18px; transition: transform 0.12s; }
+  .release details[open] > summary .at-chev { transform: rotate(90deg); }
+  .release .at-name { overflow-wrap: anywhere; }
+  .release .at-info, .release .at-size { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .release .at-act { display: flex; justify-content: flex-end; align-items: center; gap: 10px; white-space: nowrap; }
   .release .muted { color: var(--muted); }
   .release .compare { overflow-x: auto; }
   .release .compare td, .release .compare th { font-size: 12px; white-space: nowrap; text-align: center; }
@@ -344,6 +292,7 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
   .lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
   .lightbox::backdrop { background: rgb(0 0 0 / 0.8); }
   .lightbox img { max-width: 94vw; max-height: 90vh; display: block; }
+  .lightbox video { max-width: 94vw; max-height: 90vh; display: block; background: #000; }
   .lightbox pre { background: var(--card); color: var(--ink); padding: 16px; max-width: 90vw; max-height: 86vh; overflow: auto; white-space: pre-wrap; margin: 0; border-radius: 8px; font-size: 13px; }
   @media (max-width: 860px) {
     .release .layout { grid-template-columns: 1fr; gap: 14px; }
@@ -358,6 +307,9 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
     .release .lead-list { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; }
     .release .lead-list button { flex-direction: row; align-items: center; padding: 0; }
     .release .lead-list img, .release .lead-list .blank { width: 112px; flex: none; margin: 0; }
+    .release .at-row { grid-template-columns: 40px minmax(0, 1fr) 5.5em auto; }
+    .release .at-info { display: none; }
+    .release .at-in { padding-left: 12px; }
   }
 </style>
 
@@ -398,7 +350,7 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
       }
       return;
     }
-    // Pictures and text files open over the page.
+    // Pictures, text files and videos open over the page.
     const a = target.closest<HTMLAnchorElement>('a[data-view]');
     const box = document.querySelector<HTMLDialogElement>('#lightbox');
     // Ctrl / Shift / ⌘-clicks still open the file in a new tab or window.
@@ -411,6 +363,22 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
       img.alt = '';
       box.appendChild(img);
       box.showModal();
+      return;
+    }
+    if (a.dataset.view === 'video') {
+      const video = document.createElement('video');
+      video.controls = true;
+      video.playsInline = true;
+      if (a.dataset.poster) video.poster = a.dataset.poster;
+      for (const s of JSON.parse(a.dataset.sources ?? '[]') as { src: string; type: string }[]) {
+        const source = document.createElement('source');
+        source.src = s.src;
+        source.type = s.type;
+        video.appendChild(source);
+      }
+      box.appendChild(video);
+      box.showModal();
+      video.play().catch(() => {});
       return;
     }
     const pre = document.createElement('pre');
@@ -430,6 +398,10 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
       }
     }
     pre.textContent = text;
+  }, true);
+  // Closed (a click, Esc), the lightbox lets go of what it showed, so a video stops. «close» does not bubble.
+  document.addEventListener('close', (e) => {
+    if ((e.target as HTMLElement).matches?.('dialog.lightbox')) (e.target as HTMLElement).innerHTML = '';
   }, true);
   document.addEventListener('click', (e) => {
     // A click outside the text, or on the picture, closes it.
