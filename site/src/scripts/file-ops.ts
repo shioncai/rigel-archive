@@ -222,3 +222,21 @@ export function nameNewFolder(host: Element, before: Element | null, holder: HTM
     input.addEventListener('blur', () => finish(true));
   });
 }
+
+/**
+ * Asks for the 资料库 category of some files (the shared dialog in components/desk/Dialogs.astro): one of
+ * the categories, 'none', or '' for 自动; null when cancelled.
+ */
+export function askArchive(n: number): Promise<string | null> {
+  const d = document.querySelector<HTMLDialogElement>('#dlg-archive');
+  if (!d) return Promise.resolve(null);
+  const text = d.querySelector('[data-text]');
+  if (text) text.textContent = n > 0 ? t('{n} 个文件', { n }) : '';
+  d.showModal();
+  return new Promise((resolve) => {
+    d.addEventListener('close', () => {
+      if (d.returnValue !== 'ok') return resolve(null);
+      resolve(d.querySelector<HTMLInputElement>('input[name="archive"]:checked')?.value ?? '');
+    }, { once: true });
+  });
+}

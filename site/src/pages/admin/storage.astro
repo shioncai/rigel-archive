@@ -10,7 +10,11 @@ import { MAX_ATTEMPTS, pendingCounts } from '../../lib/processing';
 import { wakeProcessor } from '../../lib/schedule';
 import { WANTED, graceDays, purge, storageReport, wantedTotals } from '../../lib/storage';
 import { canManage } from '../../lib/team';
-import { backupSettings, processor, type ProcessorStatus } from '../../processor';
+import { getContainer } from '@cloudflare/containers';
+import { backupSettings, PROCESSOR_NAME } from '../../lib/backup-settings';
+import type { ProcessorStatus } from '../../processor';
+// The container by its name, without importing src/processor.ts (it imports the whole site; see lib/schedule.ts).
+const processor = (e: Env) => getContainer(e.PROCESSOR, PROCESSOR_NAME);
 
 const { t, lang } = Astro.locals;
 const grace = graceDays(env.STORAGE_GRACE_DAYS);

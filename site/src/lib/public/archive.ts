@@ -1,6 +1,8 @@
 // 资料库 (设计文档「公开站方案 · 2026-12 改版」): the material beside the music — archived web pages (browsed in
 // 官网博物馆), videos, MIDI and BMS charts by the kind of file the processing program found, and sheet music by what
-// the 整理台 says a file is for (用途 score: a PDF may as well be a booklet) — wherever in the catalogue it was filed. Everything listed follows the public rules: third-party files are listed by name only.
+// the 整理台 says a file is for (用途 score: a PDF may as well be a booklet) — wherever in the catalogue it was filed,
+// unless the organizers chose another category or none (公开站内容 → 资料库, the file page, the 整理台's menu).
+// Everything listed follows the public rules: third-party files are listed by name only.
 //
 // 官网博物馆: an edition with archived web pages is one copy of a site (a Wayback capture, a mirror kept in the
 // 合辑, a crawl). Its files keep the site's folders below the edition's own folder, so a page and what it links to
@@ -28,16 +30,23 @@ export const ARCHIVE_LABELS: Record<ArchiveKind, { name: string; unit: string; t
   score: { name: N_('乐谱'), unit: N_('{n} 份'), text: N_('爱好者制作的非官方乐谱（PDF、MuseScore）。') },
 };
 
-/** The files of each category (they do not overlap). 乐谱 is what is marked as one, of any type but MIDI. */
-const IN: Record<ArchiveKind, string> = {
+/**
+ * The files each category takes by themselves (they do not overlap): by the kind of file the processing program
+ * found, and 乐谱 by what the 整理台 says a file is for (用途 score), of any type but MIDI.
+ */
+const AUTO: Record<ArchiveKind, string> = {
   web: "f.kind = 'web' AND f.role IS NOT 'score'",
   video: "f.kind = 'video' AND f.role IS NOT 'score'",
   midi: "f.kind = 'midi'",
   chart: "f.kind = 'chart' AND f.role IS NOT 'score'",
   score: "f.role = 'score' AND f.kind != 'midi'",
 };
+/** The category the organizers chose (files.archive, migration 0022) comes first; 'none' keeps a file out. */
+const IN = Object.fromEntries(ARCHIVE_KINDS.map((k) => [k, `(f.archive = '${k}' OR (f.archive IS NULL AND ${AUTO[k]}))`])) as Record<ArchiveKind, string>;
+/** The category a file would take by itself (the admin shows it beside the choice). */
+export const AUTO_CATEGORY_SQL = `CASE ${ARCHIVE_KINDS.map((k) => `WHEN ${AUTO[k]} THEN '${k}'`).join(' ')} END`;
 /** A file's category, or null when the 资料库 does not list it (lib/public/search.ts names files by it too). */
-export const CATEGORY_SQL = `CASE ${ARCHIVE_KINDS.map((k) => `WHEN ${IN[k]} THEN '${k}'`).join(' ')} END`;
+export const CATEGORY_SQL = `CASE WHEN f.archive = 'none' THEN NULL WHEN f.archive IS NOT NULL THEN f.archive ELSE ${AUTO_CATEGORY_SQL} END`;
 const ANY_SQL = `(${ARCHIVE_KINDS.map((k) => `(${IN[k]})`).join(' OR ')})`;
 
 /** How many files of each kind the 资料库 lists. */

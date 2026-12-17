@@ -94,7 +94,8 @@ export function editionPatch(form: FormData, siblings: EditionRow[], self: Editi
     catalog_no: text(form, 'catalog_no', 40),
     release_date: date,
     source: text(form, 'source', 200),
-    based_on: basedOn,
+    // 源于 is no longer on the form (nothing used it): a form without it keeps what is stored.
+    ...(form.has('based_on') ? { based_on: basedOn } : {}),
     track_count: count ? Number(count) : null,
     // The album name is a tag of the rows now; the edition's own is kept for editions without rows.
     ...(form.has('album_title') ? { album_title: text(form, 'album_title', 300) } : {}),

@@ -12,7 +12,7 @@ import {
   type MenuEntry, type RenameFile, type RuleSet,
 } from './desk-ui';
 import {
-  fileRequest, folderRequest, lastBatch, moreQueued, nameNewFolder, postJson, queued, renameInPlace, renameRequest, report, undoRequest,
+  askArchive, fileRequest, folderRequest, lastBatch, moreQueued, nameNewFolder, postJson, queued, renameInPlace, renameRequest, report, undoRequest,
   type Reply,
 } from './file-ops';
 import { dirNode, fileNode, folderFiles, moreNode, put, sourceLevels, type FolderFiles, type SourceLevel } from './tree';
@@ -1102,6 +1102,10 @@ function fileMenu(els = selectedEls().filter((el) => el.dataset.id), what = targ
     { label: t('设为第三方'), run: () => fileAction('rights', what.files, { rights_value: 'third_party' }, what.dirs) },
     { label: t('设为已授权'), run: () => fileAction('rights', what.files, { rights_value: 'licensed' }, what.dirs) },
     { label: t('权属改回未定'), run: () => fileAction('rights', what.files, { rights_value: 'unknown' }, what.dirs) },
+    { label: t('资料库分类…'), run: async () => {
+      const v = await askArchive(what.files.length);
+      if (v !== null) await fileAction('archive', what.files, { archive_value: v }, what.dirs);
+    } },
     '-',
     { label: t('标为重复'), run: () => fileAction('dup', what.files, {}, what.dirs) },
     ...(any('archive') ? [{ label: t('整体收藏（压缩包）'), run: () => fileAction('seal', what.files) }] : []),

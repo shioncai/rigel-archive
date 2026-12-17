@@ -10,6 +10,7 @@ import { isSiteLang, type SiteLang } from '../../lib/i18n';
 import { publicEras } from '../../lib/public/catalog';
 import { pagesFor } from '../../lib/public/paths';
 import { SITE } from '../../lib/site';
+import { loadSettings, publicChangelog } from '../../lib/site-settings';
 
 if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
 const { t, lang } = Astro.locals;
@@ -19,67 +20,34 @@ const pages = pagesFor(lang);
 interface Text {
   title: string; toc: Record<'circle' | 'site' | 'contact' | 'log', string>;
   eras: string;
-  site: string;
-  unofficial: string; buy: string;
-  takedown: [string, string]; pending: string;
-  log: [string, string][];
+  pending: string;
 }
 const TEXT: Record<SiteLang, Text> = {
   zh: {
     title: '关于',
     toc: { circle: 'Rigël Theatre', site: '关于本站', contact: '下架申请与联系', log: '更新记录' },
     eras: '名义沿革',
-    site: `${SITE.name} 与 Rigël Theatre 官方无关，各作品的著作权归 Rigël Theatre 及各权利人所有。`,
-    unofficial: '新作情报与贩售请以官方网站为准。',
-    buy: '喜欢的作品，请到 Bandcamp、BOOTH 或委托书店购买，支持社团继续创作。',
-    takedown: ['如果你是权利人，希望本站修改或撤下某项内容，或者发现资料有误，请写信到下面的地址。', '收到申请后，我们会在 48 小时内先将相关文件下线，再与你协商。'],
     pending: '联系方式待定',
-    log: [
-      ['2026-12-16', '公开站改版：新的首页、作品库、乐曲索引、年表、资料库与官网博物馆、搜索；夜蓝、墨黑、晨曦三种配色。'],
-      ['2026-12-08', '作品页的附件改为折叠的文件夹，每个文件一行。'],
-      ['2026-11-29', '合辑整理完成，全部资料上线。'],
-      ['2026-10-14', '点播放器的封面可以打开「正在播放」：歌词、.lrc 歌词文件与波形。'],
-      ['2026-09-30', '公开站第一版：作品页与播放。'],
-    ],
   },
   ja: {
     title: 'このサイトについて',
     toc: { circle: 'Rigël Theatre', site: '当サイトについて', contact: '削除依頼・お問い合わせ', log: '更新履歴' },
     eras: '名義の変遷',
-    site: `${SITE.name} は Rigël Theatre 公式とは関係ありません。各作品の著作権は Rigël Theatre および各権利者に帰属します。`,
-    unofficial: '新作情報や頒布については公式サイトをご確認ください。',
-    buy: '気に入った作品は、Bandcamp、BOOTH、委託書店でお買い求めいただき、サークルの活動を応援してください。',
-    takedown: ['権利者の方で掲載内容の修正・取り下げを希望される場合や、情報の誤りを見つけた場合は、下記までご連絡ください。', 'ご連絡をいただいてから 48 時間以内に該当ファイルを非公開にし、その後ご相談いたします。'],
     pending: '連絡先は準備中です',
-    log: [
-      ['2026-12-16', 'サイトをリニューアル：トップ、作品一覧、楽曲索引、年表、資料庫と公式サイト博物館、検索を一新。夜藍・墨黒・暁の 3 つの配色。'],
-      ['2026-12-08', '作品ページの添付ファイルを、折りたたんだフォルダとファイルごとの 1 行で表示するように。'],
-      ['2026-11-29', 'コレクションの整理が完了し、すべての資料を公開。'],
-      ['2026-10-14', 'プレーヤーのジャケットから「再生中」を開けるように：歌詞、.lrc ファイル、波形。'],
-      ['2026-09-30', '公開サイト第 1 版：作品ページと再生。'],
-    ],
   },
   en: {
     title: 'About',
     toc: { circle: 'Rigël Theatre', site: 'About this site', contact: 'Takedown requests and contact', log: 'Updates' },
     eras: 'Names over the years',
-    site: `${SITE.name} is not affiliated with Rigël Theatre. All works are copyright Rigël Theatre and their respective rights holders.`,
-    unofficial: 'For new releases and where to buy, please see the official website.',
-    buy: 'If you enjoy a work, please buy it on Bandcamp, BOOTH or from the circle’s shops to support their music.',
-    takedown: ['If you hold rights to something on this site and want it changed or removed, or you found a mistake, please write to the address below.', 'We take the files concerned offline within 48 hours of a request, then talk it through with you.'],
     pending: 'Contact details to come',
-    log: [
-      ['2026-12-16', 'Redesign: new home page, works, song index, timeline, archive with the official-site museum, and search; three palettes (Night, Ink, Dawn).'],
-      ['2026-12-08', 'Attachments on work pages became closed folders, one row per file.'],
-      ['2026-11-29', 'The compilation was sorted out and all of its material went online.'],
-      ['2026-10-14', 'The player’s cover opens Now Playing: lyrics, .lrc files and a waveform.'],
-      ['2026-09-30', 'First version of the public site: work pages and playback.'],
-    ],
   },
 };
-const text = TEXT[lang];
+// The paragraphs, the accounts, the contact address and the 更新记录 are edited in the admin (公开站内容 → 站点信息).
+const [settings, log] = await Promise.all([loadSettings(publicDb()), publicChangelog(publicDb(), lang)]);
+const text = { ...TEXT[lang], ...settings.about[lang] };
+const contact = settings.contact;
 const ids = ['circle', 'site', 'contact', 'log'] as const;
-const mail = SITE.contact && SITE.contact.includes('@') && !SITE.contact.startsWith('http') ? `mailto:${SITE.contact}` : SITE.contact;
+const mail = contact && contact.includes('@') && !contact.startsWith('http') ? `mailto:${contact}` : contact;
 const timeline = [...eras].reverse();
 ---
 
@@ -107,7 +75,7 @@ const timeline = [...eras].reverse();
           ))}
         </dl>
         <div class="links">
-          {SITE.accounts.map((a) => <a class="fc" href={a.href} target="_blank" rel="noopener">{a.id === 'site' ? `${t('官网')} ${a.label}` : a.label} ↗</a>)}
+          {settings.accounts.map((a) => <a class="fc" href={a.href} target="_blank" rel="noopener">{a.id === 'site' ? `${t('官网')} ${a.label}` : a.label} ↗</a>)}
         </div>
       </section>
       <section id="site">
@@ -118,13 +86,13 @@ const timeline = [...eras].reverse();
       </section>
       <section id="contact">
         <h2 class="serif">{text.toc.contact}</h2>
-        <p>{text.takedown[0]}</p>
-        {SITE.contact && mail ? <a class="btn s" href={mail}><span class="mono">{SITE.contact}</span></a> : <p><strong>{text.pending}</strong></p>}
-        <p class="after">{text.takedown[1]}</p>
+        <p>{text.takedown}</p>
+        {contact && mail ? <a class="btn s" href={mail}><span class="mono">{contact}</span></a> : <p><strong>{text.pending}</strong></p>}
+        <p class="after">{text.after}</p>
       </section>
       <section id="log">
         <h2 class="serif">{text.toc.log}</h2>
-        <ol class="log">{text.log.map(([d, x]) => <li><span class="mono muted">{d}</span><span>{x}</span></li>)}</ol>
+        <ol class="log">{log.map(([d, x]) => <li><span class="mono muted">{d}</span><span>{x}</span></li>)}</ol>
       </section>
     </div>
   </div>

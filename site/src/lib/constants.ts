@@ -66,6 +66,13 @@ export const ROLE_LABELS: Record<string, string> = {
   extra: N_('附加音频（不是曲目）'),
 };
 
+/** 资料库分类 a file can be given (files.archive, lib/public/archive.ts); 'none' keeps it out. */
+export const ARCHIVE_CHOICES = ['web', 'video', 'midi', 'chart', 'score', 'none'] as const;
+/** The choices as the admin names them ('' = by the kind of file). */
+export const ARCHIVE_CHOICE_LABELS: Record<string, string> = {
+  '': N_('自动'), web: N_('官网与旧站存档'), video: N_('视频'), midi: 'MIDI', chart: N_('BMS 谱面'), score: N_('乐谱'), none: N_('不列入资料库'),
+};
+
 /** The role of audio in an edition that is not one of its tracks (an XFD, a preview cut): marked on the 版本页. */
 export const EXTRA_AUDIO = 'extra';
 

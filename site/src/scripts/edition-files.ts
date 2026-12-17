@@ -9,7 +9,7 @@
 import { t } from './i18n';
 import { closeMenu, confirmBox, openMenu, renameBox, toast, type MenuEntry, type RenameFile } from './desk-ui';
 import {
-  fileRequest, folderRequest, moreQueued, nameNewFolder, postJson, queued, renameInPlace, renameRequest, report, undoRequest, type Reply,
+  askArchive, fileRequest, folderRequest, moreQueued, nameNewFolder, postJson, queued, renameInPlace, renameRequest, report, undoRequest, type Reply,
 } from './file-ops';
 import { openPicker, rememberPlace, resetPickerOptions } from './place-picker';
 import { namingProblem, renderName, type NameParts } from '../lib/naming';
@@ -481,6 +481,10 @@ function menuFor(sel: Sel): MenuEntry[] {
       { label: t('设为已授权'), run: () => run(() => fileAction('rights', files, { rights_value: 'licensed' }), { keep: true }) },
       { label: t('权属改回未定'), run: () => run(() => fileAction('rights', files, { rights_value: 'unknown' }), { keep: true }) },
       { label: t('公开权限…'), run: () => window.dispatchEvent(new CustomEvent('rigel:access-select', { detail: files })) },
+      { label: t('资料库分类…'), run: async () => {
+        const v = await askArchive(files.length);
+        if (v !== null) await run(() => fileAction('archive', files, { archive_value: v }), { keep: true });
+      } },
     );
   }
   entries.push('-', {

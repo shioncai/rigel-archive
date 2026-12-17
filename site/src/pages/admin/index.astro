@@ -80,6 +80,10 @@ const pieces = (body: string) => body.split(LINK).map((part, i) => (i % 2 ? { hr
 ---
 
 <Admin title={t('概览')}>
+  <Fragment slot="actions">
+    <span class="muted small">{t('Ctrl+K 跳到作品、版本、乐曲或文件')}</span>
+    <a class="button" href={`/${siteLangOf(lang)}/`} target="_blank" rel="noopener">{t('打开公开站')} ↗</a>
+  </Fragment>
   <section class="panel board" id="board" aria-label={t('留言板')}>
     <h2>{t('留言板')}</h2>
     <form method="post" class="board-new">
@@ -152,7 +156,6 @@ const pieces = (body: string) => body.split(LINK).map((part, i) => (i % 2 ? { hr
     </a>
     <a class="stat" href="/admin/inbox?view=unplaced"><span class="stat-n">{counts.unplaced.toLocaleString()}</span><span class="stat-label">{t('未归档')}</span></a>
     <a class="stat" href="/admin/inbox?view=suggested"><span class="stat-n">{counts.suggested.toLocaleString()}</span><span class="stat-label">{t('可按建议归档')}</span></a>
-    <a class="stat" href="/admin/inbox?view=p:sealed"><span class="stat-n">{(other?.hidden ?? 0).toLocaleString()}</span><span class="stat-label">{t('整体收藏的包内文件')}</span></a>
     <a class="stat" href="/admin/releases"><span class="stat-n">{other?.releases ?? 0}</span><span class="stat-label">{t('作品 · {n} 个版本', { n: other?.editions ?? 0 })}</span></a>
     <a class="stat" href={`/${siteLangOf(lang)}/`}><span class="stat-n">{other?.published ?? 0}</span><span class="stat-label">{t('个作品已在公开站发布')}</span></a>
   </div>
@@ -190,14 +193,6 @@ const pieces = (body: string) => body.split(LINK).map((part, i) => (i % 2 ? { hr
     </section>
   </div>
 
-  <section class="panel quick-links">
-    <a class="button" href="/admin/inbox">{t('整理台')}</a>
-    <a class="button" href="/admin/upload">{t('上传')}</a>
-    <a class="button" href="/admin/releases/new">{t('新建作品')}</a>
-    <a class="button" href="/admin/types">{t('作品形式与版本类型')}</a>
-    <a class="button" href={`/${siteLangOf(lang)}/`}>{t('打开公开站')}</a>
-    <span class="muted small">{t('在任何页面按 Ctrl+K 可以跳到作品、版本、乐曲或文件。')}</span>
-  </section>
 </Admin>
 
 <script>

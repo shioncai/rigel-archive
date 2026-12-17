@@ -20,6 +20,8 @@ import { codecName, formatBytes, formatDuration, formatTime, percent, withParams
 import { N_, errorText, summary, summaryText, translateHtml, UserError } from '../../../lib/i18n';
 import { MIN_AUDIO_SECONDS, derivedFor, redo, type DerivedRow } from '../../../lib/processing';
 import { wakeAfter } from '../../../lib/schedule';
+import { AUTO_CATEGORY_SQL } from '../../../lib/public/archive';
+import { ARCHIVE_CHOICE_LABELS, ARCHIVE_CHOICES } from '../../../lib/site-content';
 
 const { id } = Astro.params;
 const { t, lang } = Astro.locals;
@@ -31,6 +33,8 @@ const file = await database
 if (!file) return new Response(t('找不到文件'), { status: 404 });
 
 const suggestion = parseSuggestion(file.suggest);
+// The 资料库 category the file takes by itself (lib/public/archive.ts), shown beside the choice.
+const autoCategory = (await database.prepare(`SELECT ${AUTO_CATEGORY_SQL} AS c FROM files f WHERE f.id = ?`).bind(file.id).first<{ c: string | null }>())?.c ?? null;
 const fmt = parseFormat(file.format);
 // Members get the archive's path as their folder, so this is also the 整理台 folder of an archive's contents.
 const treePath = file.dir ? `${file.dir}/${file.name}` : file.name;
@@ -95,7 +99,9 @@ if (Astro.request.method === 'POST') {
       if (!isOneOf(RIGHTS, rights)) throw new UserError('未知的权属');
       const cs = new ChangeSet(database, actor, summary('文件 {name}：手动修改', { name: label }));
       const renamed = checkFileName(text('download_name') ?? '', file);
-      await cs.update('file', { id: file.id }, { rights, role: text('role'), note: text('note'), download_name: renamed === file.name ? null : renamed });
+      const archiveChoice = text('archive');
+      if (archiveChoice !== null && !(ARCHIVE_CHOICES as readonly string[]).includes(archiveChoice)) throw new UserError('未知的分类');
+      await cs.update('file', { id: file.id }, { rights, role: text('role'), note: text('note'), download_name: renamed === file.name ? null : renamed, archive: archiveChoice });
       msg = (await cs.commit()) ? t('已保存') : t('没有改动');
       undo = cs.batchId;
     }
@@ -541,6 +547,11 @@ const myDuration = fingerprint?.duration ?? fmt.duration ?? 0;
       <label for="role">{t('用途')}</label>
       <input id="role" type="text" name="role" value={file.role ?? ''} list="role-list" placeholder="master、cover、booklet、web_archive …" />
       <datalist id="role-list">{Object.entries(ROLE_LABELS).map(([v, l]) => <option value={v}>{t(l)}</option>)}</datalist>
+      <label for="archive">{t('资料库分类')}</label>
+      <select id="archive" name="archive">
+        <option value="">{t('自动（{category}）', { category: autoCategory ? t(ARCHIVE_CHOICE_LABELS[autoCategory]) : t('不列入资料库') })}</option>
+        {ARCHIVE_CHOICES.map((c) => <option value={c} selected={file.archive === c}>{t(ARCHIVE_CHOICE_LABELS[c])}</option>)}
+      </select>
       <label for="download_name">{t('文件名（整理台显示与下载用）')}</label>
       <input id="download_name" type="text" name="download_name" value={file.download_name ?? ''} placeholder={t('留空则用原文件名')} />
       <label for="note">{t('备注')}</label>

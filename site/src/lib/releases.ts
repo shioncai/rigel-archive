@@ -60,10 +60,12 @@ export async function releaseInfoPatch(form: FormData, cs: ChangeSet): Promise<R
   if (trackCount && !/^\d+$/.test(trackCount)) throw new UserError('曲数应为整数');
   const state = text(form, 'state');
   if (state !== 'draft' && state !== 'published') throw new UserError('未知的发布状态');
+  // 读音 and 价格 are no longer on the form (nothing used them): a form without them keeps what is stored.
+  const kept = (name: string) => (form.has(name) ? { [name]: text(form, name) } : {});
   return {
     catalog_no: text(form, 'catalog_no'),
     title,
-    title_reading: text(form, 'title_reading'),
+    ...kept('title_reading'),
     series: text(form, 'series'),
     form: releaseForm,
     kind: kindOf(releaseForm),
@@ -71,7 +73,7 @@ export async function releaseInfoPatch(form: FormData, cs: ChangeSet): Promise<R
     release_date: date(form, 'release_date', N_('发行日期格式应为 YYYY、YYYY-MM 或 YYYY-MM-DD')),
     event: text(form, 'event'),
     track_count: trackCount ? Number(trackCount) : null,
-    price: text(form, 'price'),
+    ...kept('price'),
     aliases: parseAliases(text(form, 'aliases')),
     links: parseLinks(text(form, 'links')),
     description: text(form, 'description'),
@@ -112,7 +114,7 @@ async function placeReleaseFolder(cs: ChangeSet, releaseId: string, eraId: strin
 }
 
 export async function saveInfo(actor: string, release: ReleaseRow, form: FormData): Promise<number> {
-  const cs = new ChangeSet(db(), actor, summary('作品 {release}：修改基本信息', { release: release.catalog_no ?? release.title }));
+  const cs = new ChangeSet(db(), actor, summary('作品 {release}：修改作品信息', { release: release.catalog_no ?? release.title }));
   const patch = await releaseInfoPatch(form, cs);
   await checkEra(patch.era_id);
   if (patch.catalog_no && patch.catalog_no !== release.catalog_no) {
@@ -121,30 +123,38 @@ export async function saveInfo(actor: string, release: ReleaseRow, form: FormDat
   }
   await cs.update('release', { id: release.id }, patch);
   if (patch.era_id !== release.era_id) await placeReleaseFolder(cs, release.id, String(patch.era_id));
+  await applyTranslations(cs, release, form);
+  return cs.commit();
+}
+
+/** 发布 or back to 草稿 (the work page's button). */
+export async function setReleaseState(actor: string, release: ReleaseRow, state: string): Promise<number> {
+  if (state !== 'draft' && state !== 'published') throw new UserError('未知的发布状态');
+  const cs = new ChangeSet(db(), actor, summary(state === 'published' ? '作品 {release}：发布到公开站' : '作品 {release}：改回草稿', { release: release.catalog_no ?? release.title }));
+  cs.updateKnown('release', { id: release.id }, { state: release.state }, { state });
   return cs.commit();
 }
 
 export const TRANSLATED_FIELDS = ['title', 'description'] as const;
 export const LANGS = ['zh', 'ja', 'en'] as const;
 
-export async function saveTranslations(actor: string, release: ReleaseRow, form: FormData): Promise<number> {
-  const database = db();
-  const { results } = await database
+/** The title and description in each language, from the form's `<field>_<lang>` (those it has), into `cs`. */
+async function applyTranslations(cs: ChangeSet, release: ReleaseRow, form: FormData): Promise<void> {
+  const { results } = await db()
     .prepare("SELECT field, lang, value, status FROM translations WHERE entity = 'release' AND entity_id = ?")
     .bind(release.id)
     .all<{ field: string; lang: string; value: string; status: string }>();
-  const cs = new ChangeSet(database, actor, summary('作品 {release}：修改译名与介绍', { release: release.catalog_no ?? release.title }));
   for (const field of TRANSLATED_FIELDS) {
     for (const lang of LANGS) {
+      if (!form.has(`${field}_${lang}`)) continue;
       const value = text(form, `${field}_${lang}`);
       const key = { entity: 'release', entity_id: release.id, field, lang };
       const existing = results.find((r) => r.field === field && r.lang === lang);
       if (existing && !value) await cs.delete('translation', key);
-      else if (existing && value) cs.updateKnown('translation', key, existing, { value });
-      else if (value) cs.create('translation', { ...key, value, status: 'approved' });
+      else if (existing && value && value !== existing.value) cs.updateKnown('translation', key, existing, { value });
+      else if (!existing && value) cs.create('translation', { ...key, value, status: 'approved' });
     }
   }
-  return cs.commit();
 }
 
 export async function createRelease(actor: string, form: FormData): Promise<string> {

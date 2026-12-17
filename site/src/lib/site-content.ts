@@ -4,8 +4,11 @@
 // can be undone, and renews the public pages (meta.public_version).
 
 import { ChangeSet } from './changes';
+import { ARCHIVE_CHOICE_LABELS, ARCHIVE_CHOICES } from './constants';
 import { db } from './db';
-import { summary, UserError } from './i18n';
+import { N_, summary, UserError } from './i18n';
+import { AUTO_CATEGORY_SQL, CATEGORY_SQL } from './public/archive';
+import { FILED_FILE, LISTED_FILE, PUBLIC_EDITION, PUBLIC_RELEASE } from './public/rules';
 
 export const CONTENT_LANGS = ['zh', 'ja', 'en'] as const;
 type Lang = (typeof CONTENT_LANGS)[number];
@@ -240,4 +243,138 @@ export async function deleteEntry(actor: string, id: string): Promise<number> {
   await dropTexts(cs, 'timeline', id);
   if (!(await cs.delete('timeline_entry', { id }))) throw new UserError('找不到这个条目');
   return cs.commit();
+}
+
+/**
+ * 重点 or 隐藏 on one entry of the 年表, from the list's buttons: `key` is an automatic entry's key
+ * ('release:<id>', 'event:<name>') or an own entry's id. 重点 on an automatic entry may go back to automatic
+ * ('' = null): a change that then changes nothing is removed.
+ */
+export async function setEntryFlag(actor: string, key: string, flag: 'featured' | 'hidden', raw: string): Promise<number> {
+  const value = raw === '1' ? 1 : raw === '0' ? 0 : null;
+  if (flag === 'hidden' && value === null) throw new UserError('未知的表单');
+  const database = db();
+  const auto = /^(release|event):/.test(key);
+  const row = await database
+    .prepare(auto ? 'SELECT * FROM timeline_entries WHERE auto_key = ?' : 'SELECT * FROM timeline_entries WHERE id = ?')
+    .bind(key)
+    .first<EntryRow>();
+  if (!auto && !row) throw new UserError('找不到这个条目');
+  const label = auto ? key.replace(/^(release|event):/, '') : row?.title ?? '';
+  const what = flag === 'hidden' ? (value ? N_('隐藏') : N_('取消隐藏')) : value === 1 ? N_('标为重点') : value === 0 ? N_('取消重点') : N_('重点改回自动');
+  const cs = new ChangeSet(database, actor, summary('公开站：年表条目 {key} {what}', { key: label, what }));
+  if (!row) {
+    cs.create('timeline_entry', {
+      id: `tl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, auto_key: key, date: null, kind: null, title: null, detail: null, link: null,
+      featured: flag === 'featured' ? value : null, hidden: flag === 'hidden' ? value : 0,
+    });
+    return cs.commit();
+  }
+  const next = { ...row, [flag]: flag === 'featured' && !auto ? value ?? 0 : value };
+  // An automatic entry's change that keeps nothing of its own goes away.
+  const empty = auto && !next.hidden && next.featured === null && !next.date && !next.title && !next.detail && !next.link;
+  if (empty) {
+    const texts = await database.prepare("SELECT 1 FROM translations WHERE entity = 'timeline' AND entity_id = ? LIMIT 1").bind(row.id).first();
+    if (!texts) {
+      await cs.delete('timeline_entry', { id: row.id });
+      return cs.commit();
+    }
+  }
+  cs.updateKnown('timeline_entry', { id: row.id }, { [flag]: row[flag] }, { [flag]: next[flag] });
+  return cs.commit();
+}
+
+// ------------------------------------------------------------------ 名义
+
+export interface EraEdit { id: string; name: string; years: string | null; sort: number; works: number; texts: Texts }
+
+export async function loadEras(): Promise<EraEdit[]> {
+  const database = db();
+  const [{ results: eras }, { results: texts }] = await Promise.all([
+    database
+      .prepare('SELECT e.id, e.name, e.years, e.sort, (SELECT count(*) FROM releases r WHERE r.era_id = e.id) AS works FROM eras e ORDER BY e.sort, e.name')
+      .all<{ id: string; name: string; years: string | null; sort: number; works: number }>(),
+    database.prepare("SELECT entity_id, field, lang, value FROM translations WHERE entity = 'era'").all<{ entity_id: string; field: string; lang: string; value: string }>(),
+  ]);
+  return eras.map((e) => ({ ...e, texts: new Map(texts.filter((x) => x.entity_id === e.id).map((x) => [`${e.id}/${x.field}/${x.lang}`, x.value])) }));
+}
+
+/**
+ * A 名义's name (its folder in the 整理台 keeps it), the years it covers, and its name and description in each
+ * language (the public site shows the Japanese description where a language has none).
+ */
+export async function saveEra(actor: string, id: string, form: FormData): Promise<number> {
+  const database = db();
+  const era = await database.prepare('SELECT id, name, years FROM eras WHERE id = ?').bind(id).first<{ id: string; name: string; years: string | null }>();
+  if (!era) throw new UserError('找不到这个名义');
+  const name = text(form, 'name');
+  if (!name) throw new UserError('名称不能为空');
+  if (name !== era.name && (await database.prepare('SELECT 1 FROM eras WHERE name = ? AND id != ?').bind(name, id).first())) throw new UserError('已有同名的名义');
+  const cs = new ChangeSet(database, actor, summary('公开站：修改名义 {name}', { name }));
+  cs.updateKnown('era', { id }, { name: era.name, years: era.years }, { name, years: orNull(text(form, 'years')) });
+  await saveTexts(cs, 'era', id, ['name', 'description'], form);
+  return cs.commit();
+}
+
+/** Move a 名义 one place earlier (-1) or later (1) in the order the site lists them (oldest first). */
+export async function moveEra(actor: string, id: string, step: number): Promise<number> {
+  const database = db();
+  const { results } = await database.prepare('SELECT id, name, sort FROM eras ORDER BY sort, name').all<{ id: string; name: string; sort: number }>();
+  const i = results.findIndex((e) => e.id === id);
+  const j = i + Math.sign(step);
+  if (i < 0 || j < 0 || j >= results.length) return 0;
+  const order = [...results];
+  [order[i], order[j]] = [order[j], order[i]];
+  const cs = new ChangeSet(database, actor, summary('公开站：调整名义顺序'));
+  order.forEach((e, n) => {
+    if (e.sort !== n) cs.updateKnown('era', { id: e.id }, { sort: e.sort }, { sort: n });
+  });
+  return cs.commit();
+}
+
+// ------------------------------------------------------------------ 资料库分类
+
+export { ARCHIVE_CHOICES, ARCHIVE_CHOICE_LABELS } from './constants';
+
+/** The 资料库 category of some files: one of ARCHIVE_CHOICES, or '' for 自动 (by the kind of file). */
+export async function setArchiveCategory(actor: string, ids: string[], value: string): Promise<number> {
+  if (value !== '' && !(ARCHIVE_CHOICES as readonly string[]).includes(value)) throw new UserError('未知的分类');
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) throw new UserError('没有选中文件');
+  const cs = new ChangeSet(db(), actor, summary('资料库：{n} 个文件改为「{category}」', { n: unique.length, category: ARCHIVE_CHOICE_LABELS[value] }));
+  cs.updateFiles(unique, { archive: value || null });
+  return cs.commit();
+}
+
+export interface ArchiveRow {
+  id: string; name: string; ext: string; kind: string; archive: string | null; cat: string | null; auto: string | null; shown: number;
+  release_id: string; release_title: string; catalog_no: string | null; edition_id: string; edition_name: string; slot: string;
+}
+export const ARCHIVE_PAGE = 100;
+
+/**
+ * The 资料库 as the admin sorts it: how many filed files each category holds (and how many of them the public
+ * site lists), and one page of the files of a category ('none': kept out by hand) or of the files whose name
+ * has `q`, whatever their category.
+ */
+export async function archiveOverview(cat: string, q: string, page: number) {
+  const database = db();
+  const category = `CASE WHEN f.archive = 'none' THEN 'none' ELSE ${CATEGORY_SQL} END`;
+  const shown = `CASE WHEN ${LISTED_FILE} AND ${PUBLIC_EDITION} AND ${PUBLIC_RELEASE} THEN 1 ELSE 0 END`;
+  const from = `FROM files f JOIN editions e ON e.id = f.edition_id JOIN releases r ON r.id = e.release_id WHERE ${FILED_FILE}`;
+  const where = q ? 'instr(lower(coalesce(f.download_name, f.name)), lower(?)) > 0' : `${category} = ?`;
+  const [{ results: counts }, { results: rows }, total] = await Promise.all([
+    database.prepare(`SELECT ${category} AS cat, count(*) AS n, sum(${shown}) AS shown ${from} AND ${category} IS NOT NULL GROUP BY 1`).all<{ cat: string; n: number; shown: number }>(),
+    database
+      .prepare(
+        `SELECT f.id, coalesce(f.download_name, f.name) AS name, f.ext, f.kind, f.archive, ${category} AS cat, ${AUTO_CATEGORY_SQL} AS auto, ${shown} AS shown,
+                r.id AS release_id, r.title AS release_title, r.catalog_no, e.id AS edition_id, e.name AS edition_name, e.slot
+         ${from} AND ${where}
+         ORDER BY r.release_date DESC NULLS LAST, r.title, e.sort, name LIMIT ${ARCHIVE_PAGE} OFFSET ${Math.max(0, page) * ARCHIVE_PAGE}`,
+      )
+      .bind(q || cat)
+      .all<ArchiveRow>(),
+    database.prepare(`SELECT count(*) AS n ${from} AND ${where}`).bind(q || cat).first<{ n: number }>(),
+  ]);
+  return { counts: new Map(counts.map((c) => [c.cat, c])), rows, total: total?.n ?? 0 };
 }

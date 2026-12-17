@@ -9,9 +9,9 @@ import {
   EDITION_STATUSES, EDITION_STATUS_LABELS, RELATION_MARK, RELATION_TEXT, comparison, createEdition, DUPLICATE_REASONS, loadEditions, mergeTrackGroup, parseIds,
 } from '../../../lib/editions';
 import { formatDuration, percent, withParams } from '../../../lib/format';
-import { N_, UserError, errorText, translateHtml } from '../../../lib/i18n';
+import { UserError, errorText, translateHtml } from '../../../lib/i18n';
 import { Places } from '../../../lib/locations';
-import { LANGS, saveInfo, saveTranslations } from '../../../lib/releases';
+import { saveInfo, setReleaseState } from '../../../lib/releases';
 import { formatMs, loadTracks, sameTitleSongs, saveTracks } from '../../../lib/tracks';
 import { NEW_TYPE } from '../../../lib/types';
 import { siteLangOf } from '../../../lib/public/paths';
@@ -37,8 +37,9 @@ if (Astro.request.method === 'POST') {
       case 'info':
         msg = saved(await saveInfo(actor, release, form));
         break;
-      case 'i18n':
-        msg = saved(await saveTranslations(actor, release, form));
+      case 'state':
+        msg = saved(await setReleaseState(actor, release, String(form.get('state') ?? '')));
+        if (form.get('state') === 'published' && release.state !== 'published') msg = t('已发布到公开站');
         break;
       case 'tracks':
         msg = saved(await saveTracks(actor, release, await loadTracks(release.id), form));
@@ -110,8 +111,12 @@ const shownEditions = editions.filter(isPublicEdition);
 const unsettledOf = (e: { id: string; status: string }) => (shownEditions.some((x) => x.id === e.id) ? rightsBy.get(e.id)?.unknown ?? 0 : 0);
 const unsettled = shownEditions.reduce((n, e) => n + unsettledOf(e), 0);
 const publicHref = `/${siteLangOf(lang)}/works/${release.id}/`;
-const tr = (field: string, code: string) => translations.results.find((x) => x.field === field && x.lang === code)?.value ?? '';
-const LANG_NAMES: Record<string, string> = { zh: N_('中文'), ja: N_('日文'), en: N_('英文') };
+const trMap = new Map(translations.results.map((x) => [`${x.field}/${x.lang}`, x.value]));
+const forms = await loadForms();
+const eraName = (await database.prepare('SELECT name FROM eras WHERE id = ?').bind(release.era_id).first<{ name: string }>())?.name ?? release.era_id;
+const mainEdition = editions.find((e) => e.is_default) ?? editions.find((e) => (covers.get(e.id) ?? []).length) ?? editions[0];
+const headCover = [mainEdition, ...editions].map((e) => (e ? covers.get(e.id)?.[0]?.src : null)).find(Boolean) ?? null;
+const published = release.state === 'published';
 const editionLabel = (e: { slot: string; name: string }) => places.editionLabel(e, t);
 const entryName = (x: { title: string; version_label: string | null }) => (x.version_label ? `${x.title} (${x.version_label})` : x.title);
 const types = places.types;
@@ -124,108 +129,190 @@ const cellText = (c: NonNullable<(typeof matrix.rows)[number]['cells'][number]>)
 };
 ---
 
-<Admin title={release.catalog_no ? `${release.catalog_no} ${release.title}` : release.title}>
-  <p class="muted">
-    {(await loadForms()).label(release.form, t)} · {release.release_date ?? t('日期未知')} ·
-    <a href={`/admin/releases/${release.id}/preview`}>{t('预览公开页')}</a> ·
-    {release.state === 'published' && <><a href={publicHref}>{t('在公开站打开')}</a> ·</>}
-    <a href={`/admin/history?release=${release.id}`}>{t('这个作品的修改记录')}</a> ·
-    <a href={`/admin/inbox?loc=rel:${release.id}`}>{t('在整理台打开这个作品的文件夹')}</a>
-  </p>
+<Admin title={release.catalog_no ? `${release.catalog_no} ${release.title}` : release.title} heading={false}>
+  <nav class="crumb"><a href="/admin/releases">{t('作品')}</a><span class="sep">/</span><a href={`/admin/releases?era=${release.era_id}`}>{eraName}</a></nav>
+  <header class="work-head">
+    {headCover ? <img class="work-cover" src={headCover} alt="" /> : <span class="work-cover blank"></span>}
+    <div class="work-title">
+      <h1>{release.title}</h1>
+      <p class="muted">{[release.catalog_no, forms.label(release.form, t), release.release_date ?? t('日期未知'), release.event].filter(Boolean).join(' · ')}</p>
+      <p class="work-state">
+        {published ? <span class="chip collected">{t('已发布')}</span> : <span class="chip">{t('草稿')}</span>}
+        <span class="muted small">{published ? t('{n} 个版本在公开站显示', { n: shownEditions.length }) : t('草稿只在后台可见')}</span>
+      </p>
+    </div>
+    <div class="page-actions">
+      <form method="post" class="inline">
+        <input type="hidden" name="section" value="state" />
+        <input type="hidden" name="state" value={published ? 'draft' : 'published'} />
+        <button type="submit" class:list={[{ primary: !published }]}>{published ? t('改回草稿') : t('发布到公开站')}</button>
+      </form>
+      {published ? <a class="button" href={publicHref} target="_blank" rel="noopener">{t('在公开站打开')} ↗</a> : <a class="button" href={`/admin/releases/${release.id}/preview`}>{t('预览公开页')}</a>}
+      <details class="more-menu">
+        <summary class="button" aria-label={t('更多操作')} title={t('更多操作')}>⋯</summary>
+        <div class="more-list">
+          {published && <a href={`/admin/releases/${release.id}/preview`}>{t('预览公开页')}</a>}
+          <a href={`/admin/inbox?loc=rel:${release.id}`}>{t('在整理台打开文件夹')}</a>
+          <a href={`/admin/history?release=${release.id}`}>{t('这个作品的修改记录')}</a>
+          <a href={`/admin/releases/${release.id}/musicbrainz`}>{t('从 MusicBrainz 导入版本…')}</a>
+        </div>
+      </details>
+    </div>
+  </header>
 
-  <p class="muted small public-state">
-    {release.state === 'published' ? t('公开站：已发布') : t('公开站：草稿，不公开')} ·
-    {t('{n} 个版本可以公开（已收录或部分缺档）', { n: shownEditions.length })}
-    {release.state !== 'published' && <> · <a href="#info">{t('在「基本信息」里发布')}</a></>}
-  </p>
   {unsettled > 0 && (
-    <form method="post" class="inline-form public-rights">
-      <input type="hidden" name="section" value="rights" />
-      <input type="hidden" name="anchor" value="editions" />
-      <span class="chip unknown">{t('{n} 个文件权属未定，公开站不显示', { n: unsettled })}</span>
-      {t('一次设为：')}
-      <select name="rights" aria-label={t('权属')}>
-        {(['own', 'licensed', 'third_party'] as const).map((r) => <option value={r}>{t(RIGHTS_LABELS[r])}</option>)}
-      </select>
-      <button type="submit" class="primary">{t('设定')}</button>
-      <span class="muted small">{t('只改上面可以公开的版本里权属未定的文件；要分版本或逐个文件设定，到各版本页。')}</span>
-    </form>
+    <div class="notice-bar">
+      <span>{t('{n} 个文件权属未定，公开站不显示', { n: unsettled })}</span>
+      <form method="post">
+        <input type="hidden" name="section" value="rights" />
+        <input type="hidden" name="anchor" value="editions" />
+        {t('一次设为：')}
+        <select name="rights" aria-label={t('权属')}>
+          {(['own', 'licensed', 'third_party'] as const).map((r) => <option value={r}>{t(RIGHTS_LABELS[r])}</option>)}
+        </select>
+        <button type="submit" class="small">{t('设定')}</button>
+      </form>
+    </div>
   )}
 
-  <h2 id="editions">{t('版本')}</h2>
-  <div class="panel">
-    <table class="grid editions-table">
-      <thead><tr><th></th><th>{t('类型 · 名称')}</th><th>{t('编号')}</th><th>{t('发行日')}</th><th>{t('状态')}</th><th class="num">{t('曲目')}</th><th class="num">{t('文件')}</th><th></th></tr></thead>
-      <tbody>
-        {editions.map((e) => {
-          const ids = parseIds(e.external_ids);
-          const cover = covers.get(e.id) ?? [];
-          return (
-            <tr>
-              <td class="ed-cover">
-                {cover.length ? (
-                  <a href={`/admin/editions/${e.id}`} class="ed-thumbs" title={cover.length > 1 ? t('各曲目的封面不同（{n} 种）', { n: cover.length }) : undefined}>
-                    {cover.slice(0, 3).map((c) => <img src={c.src} alt="" loading="lazy" />)}
-                  </a>
-                ) : <span class="ed-nocover" title={t('没有封面')}></span>}
-              </td>
-              <td>
-                <a href={`/admin/editions/${e.id}`}>{editionLabel(e)}</a>
-                {e.is_default ? <span class="chip collected" title={t('公开页默认显示这个版本')}>{t('默认')}</span> : null}
-                {e.album_title && <div class="muted">{e.album_title}</div>}
-                {editionAccessNotes(e, t).length > 0 && <div class="small"><a class="muted" href={`/admin/editions/${e.id}#public`} title={t('到版本页的「公开站」修改')}>{t('公开站：')}{editionAccessNotes(e, t).join(' · ')}</a></div>}
-              </td>
-              <td>{e.catalog_no ?? ''}</td>
-              <td>{e.release_date ?? ''}</td>
-              <td>
-                <span class={`chip ${e.status}`}>{t(EDITION_STATUS_LABELS[e.status])}</span>
-                {unsettledOf(e) > 0 && <a class="chip unknown" href={`/admin/editions/${e.id}#public`} title={t('公开站不显示这些文件；到版本页设定权属')}>{t('{n} 个权属未定', { n: unsettledOf(e) })}</a>}
-              </td>
-              <td class="num">{trackCount.get(e.id) ?? 0}{e.track_count && e.track_count !== (trackCount.get(e.id) ?? 0) ? <span class="muted"> / {e.track_count}</span> : null}</td>
-              <td class="num"><a href={`/admin/inbox?loc=ed:${e.id}&sub=1`}>{filesIn(e.id)}</a></td>
-              <td>{ids.musicbrainz_release && <a href={`https://musicbrainz.org/release/${ids.musicbrainz_release}`} target="_blank" rel="noopener" title="MusicBrainz">MB</a>}</td>
-            </tr>
-          );
-        })}
-        {editions.length === 0 && <tr><td colspan="8" class="muted">{t('还没有版本。在下面新建（如「实体 CD · 初版」「官方数字版 · Bandcamp」「图片 · 扫图集」），或从 MusicBrainz 导入；把文件按建议归档时也会自动建好。')}</td></tr>}
-        {(loose > 0 || releaseFolders.length > 0) && (
-          <tr>
-            <td></td>
-            <td colspan="5" class="muted">
-              {t('相关资料（不属于某个版本）')}
-              {releaseFolders.map((f) => <> · <a href={`/admin/inbox?loc=fd:${f.id}`}>{f.name}</a></>)}
-            </td>
-            <td class="num"><a href={`/admin/inbox?loc=rel:${release.id}&sub=1`}>{loose}</a></td>
-            <td></td>
-          </tr>
-        )}
-      </tbody>
-    </table>
-    <form method="post" class="inline-form new-edition">
-      <input type="hidden" name="section" value="edition_new" />
-      <select name="slot" aria-label={t('类型')} data-type-select>
-        {types.options(t).map((o) => <option value={o.id}>{o.label}</option>)}
-        <option value={NEW_TYPE}>{t('＋ 新类型…')}</option>
-      </select>
-      <input type="text" name="new_type" placeholder={t('新类型名称')} maxlength="40" hidden data-new-type />
-      <input type="text" name="name" placeholder={t('名称，如「初版」「扫图集」「Bandcamp 24bit」')} maxlength="100" />
-      <input type="text" name="catalog_no" placeholder={t('编号')} size="12" />
-      <input type="text" name="release_date" placeholder={t('发行日')} size="11" />
-      <select name="status" aria-label={t('状态')}>{EDITION_STATUSES.map((s) => <option value={s}>{t(EDITION_STATUS_LABELS[s])}</option>)}</select>
-      <button type="submit" class="primary">{t('＋ 新建版本')}</button>
-      <a class="button" href={`/admin/releases/${release.id}/musicbrainz`}>{t('从 MusicBrainz 导入版本…')}</a>
-    </form>
-    <p class="muted">
-      {t('版本的数量和名称不限，也可以没有曲目（如只放扫图的「图片」版本）。版本里要不要建文件夹、建哪些（如放 LOG、CUE、扫图的「附件」），由整理者在版本页的「文件」里决定。知道存在、还没收到的版本也可以建，状态选「缺档」：它只出现在后台和缺档看板。')}
-      <a href="/admin/types">{t('管理版本类型 ›')}</a>
-    </p>
-  </div>
+  <nav class="tabbar" aria-label={t('作品')}>
+    <button type="button" data-tab="editions">{t('版本')} <span class="n">{editions.length}</span></button>
+    <button type="button" data-tab="info">{t('信息')}</button>
+    <button type="button" data-tab="tracks">{t('曲目条目')} <span class="n">{tracks.length}</span></button>
+    {hasMatrix && <button type="button" data-tab="compare">{t('版本对照')}</button>}
+  </nav>
 
-  {
-    hasMatrix && (
-      <>
-        <h2 id="compare">{t('版本对照')}</h2>
-        <div class="panel">
+  <section data-tab-panel="editions">
+    <div class="cards" id="editions">
+      {editions.map((e) => {
+        const cover = covers.get(e.id) ?? [];
+        const ids = parseIds(e.external_ids);
+        const notes = editionAccessNotes(e, t);
+        const n = trackCount.get(e.id) ?? 0;
+        return (
+          <a class="card" href={`/admin/editions/${e.id}`}>
+            {cover.length ? <img class="card-cover" src={cover[0].src} alt="" loading="lazy" /> : <span class="card-cover blank"></span>}
+            <span class="card-body">
+              <span class="card-title">{editionLabel(e)}</span>
+              <span class="card-sub">{[e.catalog_no, e.release_date].filter(Boolean).join(' · ') || '—'}</span>
+              <span class="card-sub">{[n ? t('{n} 曲', { n }) : null, t('{n} 个文件', { n: filesIn(e.id) }), ids.musicbrainz_release ? 'MusicBrainz' : null].filter(Boolean).join(' · ')}</span>
+              <span class="card-chips">
+                <span class={`chip ${e.status}`}>{t(EDITION_STATUS_LABELS[e.status])}</span>
+                {e.is_default ? <span class="chip planned" title={t('公开页默认显示这个版本')}>{t('默认')}</span> : null}
+                {unsettledOf(e) > 0 && <span class="chip unknown">{t('{n} 个权属未定', { n: unsettledOf(e) })}</span>}
+                {notes.length > 0 && <span class="chip" title={notes.join(' · ')}>{notes[0]}{notes.length > 1 ? ' …' : ''}</span>}
+              </span>
+            </span>
+          </a>
+        );
+      })}
+      <button type="button" class="card new" data-new-edition>{t('＋ 新建版本')}</button>
+    </div>
+    <p class="muted small editions-foot">
+      {(loose > 0 || releaseFolders.length > 0) && (
+        <>
+          <a href={`/admin/inbox?loc=rel:${release.id}&sub=1`}>{t('不属于某个版本的相关资料：{n} 个文件', { n: loose })}</a>
+          {releaseFolders.map((f) => <> · <a href={`/admin/inbox?loc=fd:${f.id}`}>{f.name}</a></>)}
+          {' · '}
+        </>
+      )}
+      <a href="/admin/types">{t('管理版本类型')}</a>
+    </p>
+    <dialog id="dlg-new-edition" class="dlg">
+      <form method="post">
+        <input type="hidden" name="section" value="edition_new" />
+        <h3>{t('新建版本')}</h3>
+        <div class="fields">
+          <label>{t('类型')}
+            <select name="slot" data-type-select>
+              {types.options(t).map((o) => <option value={o.id}>{o.label}</option>)}
+              <option value={NEW_TYPE}>{t('＋ 新类型…')}</option>
+            </select>
+            <input type="text" name="new_type" placeholder={t('新类型名称')} maxlength="40" hidden data-new-type />
+          </label>
+          <label>{t('名称')}<input type="text" name="name" placeholder={t('如「初版」「扫图集」「Bandcamp 24bit」')} maxlength="100" /></label>
+          <label>{t('编号')}<input type="text" name="catalog_no" /></label>
+          <label>{t('发行日')}<input type="text" name="release_date" placeholder="YYYY-MM-DD" /></label>
+          <label>{t('状态')}<select name="status">{EDITION_STATUSES.map((st) => <option value={st}>{t(EDITION_STATUS_LABELS[st])}</option>)}</select></label>
+        </div>
+        <p class="muted small">{t('还没收到的版本也可以建，状态选「缺档」：它只出现在后台。')}</p>
+        <div class="dlg-buttons">
+          <button type="button" data-close-dialog>{t('取消')}</button>
+          <button type="submit" class="primary">{t('新建')}</button>
+        </div>
+      </form>
+    </dialog>
+  </section>
+
+  <section data-tab-panel="info" hidden>
+    <form method="post" class="panel" id="info" data-unsaved={t('作品信息')}>
+      <input type="hidden" name="section" value="info" />
+      <input type="hidden" name="anchor" value="info" />
+      <ReleaseFields release={release} translations={trMap} />
+      <div class="form-actions"><button class="primary" type="submit">{t('保存')}</button></div>
+    </form>
+  </section>
+
+  <section data-tab-panel="tracks" hidden>
+    <div id="tracks"></div>
+    <form method="post" class="panel" data-unsaved={t('曲目条目')}>
+      <input type="hidden" name="section" value="tracks" />
+      <input type="hidden" name="anchor" value="tracks" />
+      <p class="muted small" set:html={translateHtml(lang, '各版本出现过的每一首（取并集）。各版的曲目顺序和标签在版本页编辑；同一首曲在别的作品里的版本在<a href="/admin/songs">乐曲</a>页合并。')} />
+      <table class="grid track-table" id="track-table">
+        <thead>
+          <tr><th></th><th>{t('碟')}</th><th class="num">{t('序号')}</th><th>{t('标题')}</th><th>{t('版本说明')}</th><th>{t('时长')}</th><th>{t('乐曲')}</th><th>{t('备注')}</th><th>{t('删除')}</th></tr>
+        </thead>
+        <tbody>
+          {
+            tracks.map((x) => (
+              <tr draggable="true">
+                <td class="handle" title={t('拖动排序')}>⠿<input type="hidden" name="track_id" value={x.id} /></td>
+                <td><input type="number" name="disc" value={x.disc} min="1" max="99" style="width:3.5em" /></td>
+                <td class="num pos">{x.position}</td>
+                <td><input type="text" name="title" value={x.title} required style="width:100%" /></td>
+                <td><input type="text" name="version_label" value={x.version_label ?? ''} size="10" placeholder="Short ver. …" /></td>
+                <td><input type="text" name="duration" value={formatMs(x.duration_ms)} size="5" placeholder="4:32" /></td>
+                <td>
+                  <select name="song">
+                    <option value="">{x.song_id ? songTitles.get(x.song_id) ?? x.song_id : t('（无）')}</option>
+                    {(candidates.get(x.id) ?? []).map((s) => <option value={s.id}>{t('改为同名乐曲：{title}（{n} 个版本）', { title: s.title, n: s.n })}</option>)}
+                    <option value="new">{t('拆成独立的新乐曲')}</option>
+                  </select>
+                  {x.song_id && <a href={`/admin/songs/${x.song_id}`} title={t('乐曲页')}>↗</a>}
+                </td>
+                <td><input type="text" name="track_note" value={x.note ?? ''} size="10" /></td>
+                <td><input type="checkbox" name="remove" value={x.id} aria-label={t('删除这一行')} /></td>
+              </tr>
+            ))
+          }
+          {tracks.length === 0 && <tr><td colspan="9" class="muted">{t('还没有曲目条目：把音频放进版本后，在版本页「从音频文件生成」，或从 MusicBrainz 导入。')}</td></tr>}
+        </tbody>
+      </table>
+      <template id="track-row">
+        <tr draggable="true">
+          <td class="handle" title={t('拖动排序')}>⠿<input type="hidden" name="track_id" value="new" /></td>
+          <td><input type="number" name="disc" value="1" min="1" max="99" style="width:3.5em" /></td>
+          <td class="num pos"></td>
+          <td><input type="text" name="title" style="width:100%" placeholder={t('新曲目标题')} /></td>
+          <td><input type="text" name="version_label" size="10" /></td>
+          <td><input type="text" name="duration" size="5" placeholder="4:32" /></td>
+          <td><select name="song"><option value="new">{t('新建乐曲')}</option></select></td>
+          <td><input type="text" name="track_note" size="10" /></td>
+          <td></td>
+        </tr>
+      </template>
+      <div class="form-actions">
+        <button class="primary" type="submit">{t('保存曲目条目')}</button>
+        <button type="button" id="add-track">{t('添加一行')}</button>
+      </div>
+    </form>
+  </section>
+
+  {hasMatrix && (
+    <section data-tab-panel="compare" hidden>
+      <div id="compare"></div>
+      <div class="panel">
           <div class="wide-table">
             <table class="grid compare">
               <thead>
@@ -287,93 +374,25 @@ const cellText = (c: NonNullable<(typeof matrix.rows)[number]['cells'][number]>)
             </div>
           )}
         </div>
-      </>
-    )
-  }
-
-  <h2 id="tracks">{t('曲目条目')}</h2>
-  <form method="post" class="panel" data-unsaved={t('曲目条目')}>
-    <input type="hidden" name="section" value="tracks" />
-    <input type="hidden" name="anchor" value="tracks" />
-    <p class="muted" set:html={translateHtml(lang, '这个作品各版本出现过的每一首（取并集）。各版的曲目顺序、曲名差异和标签在版本页编辑；这里改条目本身的标题、版本说明和所属乐曲。同一首曲在别的作品里的版本在<a href="/admin/songs">乐曲</a>页合并。')} />
-    <table class="grid track-table" id="track-table">
-      <thead>
-        <tr><th></th><th>{t('碟')}</th><th class="num">{t('序号')}</th><th>{t('标题')}</th><th>{t('版本说明')}</th><th>{t('时长')}</th><th>{t('乐曲')}</th><th>{t('备注')}</th><th>{t('删除')}</th></tr>
-      </thead>
-      <tbody>
-        {
-          tracks.map((x) => (
-            <tr draggable="true">
-              <td class="handle" title={t('拖动排序')}>⠿<input type="hidden" name="track_id" value={x.id} /></td>
-              <td><input type="number" name="disc" value={x.disc} min="1" max="99" style="width:3.5em" /></td>
-              <td class="num pos">{x.position}</td>
-              <td><input type="text" name="title" value={x.title} required style="width:100%" /></td>
-              <td><input type="text" name="version_label" value={x.version_label ?? ''} size="10" placeholder="Short ver. …" /></td>
-              <td><input type="text" name="duration" value={formatMs(x.duration_ms)} size="5" placeholder="4:32" /></td>
-              <td>
-                <select name="song">
-                  <option value="">{x.song_id ? songTitles.get(x.song_id) ?? x.song_id : t('（无）')}</option>
-                  {(candidates.get(x.id) ?? []).map((s) => <option value={s.id}>{t('改为同名乐曲：{title}（{n} 个版本）', { title: s.title, n: s.n })}</option>)}
-                  <option value="new">{t('拆成独立的新乐曲')}</option>
-                </select>
-                {x.song_id && <a href={`/admin/songs/${x.song_id}`} title={t('乐曲页')}>↗</a>}
-              </td>
-              <td><input type="text" name="track_note" value={x.note ?? ''} size="10" /></td>
-              <td><input type="checkbox" name="remove" value={x.id} aria-label={t('删除这一行')} /></td>
-            </tr>
-          ))
-        }
-        {tracks.length === 0 && <tr><td colspan="9" class="muted">{t('还没有曲目条目：把音频放进版本后，在版本页「从音频文件生成」，或从 MusicBrainz 导入。')}</td></tr>}
-      </tbody>
-    </table>
-    <template id="track-row">
-      <tr draggable="true">
-        <td class="handle" title={t('拖动排序')}>⠿<input type="hidden" name="track_id" value="new" /></td>
-        <td><input type="number" name="disc" value="1" min="1" max="99" style="width:3.5em" /></td>
-        <td class="num pos"></td>
-        <td><input type="text" name="title" style="width:100%" placeholder={t('新曲目标题')} /></td>
-        <td><input type="text" name="version_label" size="10" /></td>
-        <td><input type="text" name="duration" size="5" placeholder="4:32" /></td>
-        <td><select name="song"><option value="new">{t('新建乐曲')}</option></select></td>
-        <td><input type="text" name="track_note" size="10" /></td>
-        <td></td>
-      </tr>
-    </template>
-    <p>
-      <button type="button" id="add-track">{t('添加一行')}</button>
-      <button class="primary" type="submit">{t('保存曲目条目')}</button>
-    </p>
-  </form>
-
-  <h2 id="info">{t('基本信息')}</h2>
-  <form method="post" class="panel" data-unsaved={t('基本信息')}>
-    <input type="hidden" name="section" value="info" />
-    <ReleaseFields release={release} />
-    <p><button class="primary" type="submit">{t('保存基本信息')}</button></p>
-  </form>
-
-  <h2>{t('译名与介绍')}</h2>
-  <form method="post" class="panel" data-unsaved={t('译名与介绍')}>
-    <input type="hidden" name="section" value="i18n" />
-    <p class="muted">{t('原文标题：{title}。留空时页面显示原文；中文译名由管理组审定。介绍的原文在「基本信息」里。', { title: release.title })}</p>
-    <div class="lang-grid">
-      {
-        LANGS.map((code) => (
-          <div>
-            <b>{t(LANG_NAMES[code])}</b>
-            <label>{t('标题')}<input type="text" name={`title_${code}`} value={tr('title', code)} placeholder={code === 'ja' ? t('原文不是日文时填写') : ''} /></label>
-            <label>{t('介绍')}<textarea name={`description_${code}`} rows="6">{tr('description', code)}</textarea></label>
-          </div>
-        ))
-      }
-    </div>
-    <p><button class="primary" type="submit">{t('保存译名与介绍')}</button></p>
-  </form>
+    </section>
+  )}
 </Admin>
+
+<style>
+  .editions-foot { margin: 14px 2px 0; }
+  #dlg-new-edition .fields { grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
+</style>
 
 <script>
   import { guardForms } from '../../../scripts/unsaved';
+  import { initTabs } from '../../../scripts/tabs';
   guardForms();
+  initTabs();
+
+  // 「＋ 新建版本」 asks in a dialog.
+  const newEdition = document.querySelector<HTMLDialogElement>('#dlg-new-edition');
+  document.querySelector('[data-new-edition]')?.addEventListener('click', () => newEdition?.showModal());
+  newEdition?.querySelector('[data-close-dialog]')?.addEventListener('click', () => newEdition.close());
 
   // 「＋ 新类型…」 asks for the new type's name.
   for (const el of Array.from(document.querySelectorAll('[data-type-select]'))) {

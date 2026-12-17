@@ -1,6 +1,9 @@
 // Scheduled work (crons in wrangler.jsonc) and waking the processing container.
 
-import { backupSettings, processor } from '../processor';
+// The container's own module is not imported here: it imports the whole site (the Astro handler), and every page
+// that wakes the container would get every page's styles in `astro dev`.
+import { getContainer } from '@cloudflare/containers';
+import { backupSettings, PROCESSOR_NAME } from './backup-settings';
 import { readPending } from './embedded';
 import { adoptCheckStatements, failAbandoned, pendingCounts } from './processing';
 
@@ -10,7 +13,7 @@ export const BACKUP_CRON = '17 19 * * *';
 
 export async function wakeProcessor(env: Env, backup = false): Promise<void> {
   try {
-    await processor(env).wake(backup);
+    await getContainer(env.PROCESSOR, PROCESSOR_NAME).wake(backup);
   } catch (e) {
     // Local development runs without the container (`uv run ra worker` does the work there).
     console.error('processing container not started:', e instanceof Error ? e.message : e);

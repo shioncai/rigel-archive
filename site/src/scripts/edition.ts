@@ -39,6 +39,8 @@ export interface EditorData {
 interface Row { id: string; disc: number; tags: Tags; cover: Cover | null; entry: string; duration: number | null; title?: string }
 
 const PERFORMER = 'performer:';
+/** Tags holding lyrics: edited as a block of lines (scripts/now-playing.ts shows them). */
+const LYRICS = new Set(['lyrics', 'unsyncedlyrics']);
 const COLUMNS_KEY = 'rigel.edColumns';
 
 // The Workers types clash with the DOM's ParentNode here; these take any element.
@@ -302,14 +304,22 @@ export function initEditor(data: EditorData) {
       for (const [k, v] of Object.entries(original(r))) if (v.length) names.add(k);
       for (const [k, v] of Object.entries(r.tags)) if (v.length || k in original(r)) names.add(k);
     }
-    return sortNames([...names].filter((n) => n !== 'title' && !NUMBERS.includes(n)));
+    // Lyrics belong to each track (its panel has them), not to the edition.
+    return sortNames([...names].filter((n) => n !== 'title' && !NUMBERS.includes(n) && !LYRICS.has(n)));
   }
+
+  /**
+   * Tags that matter to MusicBrainz and players more than to a reader (ids, sort names, release type, script …):
+   * 版本信息 folds them under 「更多标签」.
+   */
+  const ADVANCED = /^(musicbrainz_|acoustid_)|sort$|^(releasetype|releasestatus|releasecountry|script|media|isrc|barcode|asin|originalyear|language)$/;
+  let moreOpen = false;
 
   function renderInfo() {
     const list = scope();
     const n = numbers();
     const names = compare ? sortNames([...albumNames(list), ...onlineNames().filter((n) => n !== 'title' && list.some((r) => proposal(r, n)))]) : albumNames(list);
-    const fields = names.map((name) => {
+    const fieldHtml = (name: string) => {
       const distinct = new Map<string, number>();
       for (const r of list) distinct.set(join(values(r, name)), (distinct.get(join(values(r, name))) ?? 0) + 1);
       const keep = distinct.size > 1;
@@ -333,7 +343,11 @@ export function initEditor(data: EditorData) {
           ${keep ? `<button type="button" class="tf-btn" data-values="${esc(name)}" title="${esc(t('各曲目的值'))}">▾</button>` : ''}
           ${any ? `<button type="button" class="tf-btn tf-x" data-remove="${esc(name)}" title="${esc(t('从这些曲目删除这个标签'))}">×</button>` : ''}
         </div></div>`;
-    });
+    };
+    const advanced = names.filter((name) => ADVANCED.test(name));
+    const fields = names.filter((name) => !ADVANCED.test(name)).map(fieldHtml);
+    // Open by itself when one of them has an online proposal or an unsaved change.
+    const busy = advanced.some((name) => list.some((r) => proposal(r, name) || status(r, name)));
     const where = selected.size
       ? `${t('所选 {n} 首', { n: selected.size })} · <button type="button" class="linkish" data-act="clear-selection">${esc(t('取消选择'))}</button>`
       : t('改这里 = 改本版全部 {n} 首', { n: rows.length });
@@ -351,6 +365,10 @@ export function initEditor(data: EditorData) {
         <label>${esc(t('碟 / 曲'))}</label>
         <div class="tf-wrap"><div class="tf ro"><input value="${esc(t('{d} 碟 · {n} 首（按曲目列表自动）', { d: n.discs || 1, n: rows.length }))}" disabled /></div></div>
       </div>
+      ${advanced.length ? `<details class="more-tags" data-more-tags ${moreOpen || busy ? 'open' : ''}>
+        <summary>${esc(t('更多标签（MusicBrainz、排序名等）{n} 个', { n: advanced.length }))}</summary>
+        <div class="album-grid">${advanced.map(fieldHtml).join('')}</div>
+      </details>` : ''}
       <p class="album-actions">
         <button type="button" data-act="add-tag">${esc(t('＋ 添加标签'))}</button>
         <button type="button" data-act="display">${esc(t('显示哪些标签…'))}</button>
@@ -358,6 +376,9 @@ export function initEditor(data: EditorData) {
       </p>`;
   }
 
+  info.addEventListener('toggle', (e) => {
+    if ((e.target as HTMLElement).matches?.('[data-more-tags]')) moreOpen = (e.target as HTMLDetailsElement).open;
+  }, true);
   info.addEventListener('change', (e) => {
     const input = (e.target as HTMLElement).closest('[data-album]') as HTMLInputElement | null;
     if (!input) return;
@@ -650,7 +671,10 @@ export function initEditor(data: EditorData) {
       return `<tr class="${st}">
         <th>${esc(label(name))} <small class="muted">${esc(name)}</small></th>
         <td class="orig">${o[name]?.length ? esc(join(o[name])) : '<span class="muted">—</span>'}</td>
-        <td class="new"><input data-row="${esc(row.id)}" data-tag="${esc(name)}" value="${esc(join(values(row, name)))}" placeholder="${esc(st === 'removed' ? t('（删除）') : '')}" /></td>
+        <td class="new">${LYRICS.has(name)
+          // Lyrics are many lines (正在播放 shows them; LRC times work too): one value, edited as a block.
+          ? `<textarea data-row="${esc(row.id)}" data-tag="${esc(name)}" data-multiline="1" rows="${Math.min(16, Math.max(4, values(row, name).join('\n').split('\n').length + 1))}" placeholder="${esc(st === 'removed' ? t('（删除）') : t('一行一句；带 [mm:ss.xx] 时间的 LRC 歌词会随播放滚动'))}">${esc(values(row, name).join('\n'))}</textarea>`
+          : `<input data-row="${esc(row.id)}" data-tag="${esc(name)}" value="${esc(join(values(row, name)))}" placeholder="${esc(st === 'removed' ? t('（删除）') : '')}" />`}</td>
         <td class="acts">
           ${name in row.tags ? `<button type="button" data-revert="${esc(name)}" title="${esc(t('恢复为文件原值'))}">↺</button>` : ''}
           ${values(row, name).length ? `<button type="button" data-drop="${esc(name)}" title="${esc(t('删除这个标签'))}">×</button>` : ''}
@@ -672,6 +696,7 @@ export function initEditor(data: EditorData) {
         <table class="tri-table"><thead><tr><th>${esc(t('标签'))}</th><th>${esc(t('文件原值'))}</th><th>${esc(t('新值（下载时写入）'))}</th><th></th>${compare ? `<th>${esc(t('在线'))}</th>` : ''}</tr></thead><tbody>${trs.join('')}</tbody></table>
         <p class="tri-actions">
           <button type="button" data-row-add="${esc(row.id)}">${esc(t('＋ 添加标签'))}</button>
+          ${names.some((n) => LYRICS.has(n)) ? '' : `<button type="button" data-row-lyrics="${esc(row.id)}">${esc(t('＋ 歌词'))}</button>`}
           <button type="button" data-row-revert="${esc(row.id)}" ${Object.keys(row.tags).length ? '' : 'disabled'}>${esc(t('恢复为文件原值'))}</button>
           <label class="inline-check">${esc(t('碟号'))} <input type="number" min="1" max="99" value="${row.disc}" data-disc="${esc(row.id)}" style="width:4em" /></label>
           <button type="button" class="danger-link" data-row-remove="${esc(row.id)}">${esc(t('删除这一行'))}</button>
@@ -832,6 +857,12 @@ export function initEditor(data: EditorData) {
       if (r) r.tags = {};
       render();
     } else if (b?.dataset.rowAdd) addTag(b.dataset.rowAdd);
+    else if (b?.dataset.rowLyrics) {
+      const rowId = b.dataset.rowLyrics;
+      rowShown.set(rowId, (rowShown.get(rowId) ?? new Set()).add('lyrics'));
+      render();
+      tracks.querySelector<HTMLTextAreaElement>(`textarea[data-row="${CSS.escape(rowId)}"][data-tag="lyrics"]`)?.focus();
+    }
     else if (b?.dataset.rowRemove) removeRows([b.dataset.rowRemove]);
     else if (b?.dataset.act === 'remove-selected') removeRows(rows.filter((r) => selected.has(r.id)).map((r) => r.id));
     else if (b?.dataset.extra) {
@@ -867,7 +898,8 @@ export function initEditor(data: EditorData) {
     const input = el.closest('[data-tag]') as HTMLInputElement | null;
     if (input) {
       const row = rows.find((r) => r.id === input.dataset.row);
-      if (row) setValues(row, input.dataset.tag!, parse(input.value));
+      const multiline = input.dataset.multiline === '1';
+      if (row) setValues(row, input.dataset.tag!, multiline ? (input.value.trim() ? [input.value.replace(/\s+$/, '')] : []) : parse(input.value));
       render({ keep: `${input.dataset.row}|${input.dataset.tag}` });
       return;
     }
@@ -910,7 +942,7 @@ export function initEditor(data: EditorData) {
   });
   tracks.addEventListener('keydown', (e) => {
     const input = (e.target as HTMLElement).closest('[data-tag]') as HTMLInputElement | null;
-    if (input && e.key === 'Enter') {
+    if (input && e.key === 'Enter' && input.dataset.multiline !== '1') {
       pendingFocus = `${input.dataset.row}|${input.dataset.tag}`;
       input.blur();
     }

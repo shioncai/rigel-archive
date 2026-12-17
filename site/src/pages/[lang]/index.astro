@@ -16,6 +16,7 @@ import { pagesFor } from '../../lib/public/paths';
 import { songsIndex } from '../../lib/public/songs';
 import { formatClock } from '../../lib/release-view';
 import { SITE } from '../../lib/site';
+import { loadSettings } from '../../lib/site-settings';
 
 if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
 const { t, lang } = Astro.locals;
@@ -23,7 +24,7 @@ const database = publicDb();
 const urls = (await publicUrls()) ?? NO_MEDIA;
 const ctx = { t, lang, urls };
 const [works, eras, songs] = await Promise.all([publicWorks(database, ctx), publicEras(database, lang), songsIndex(database)]);
-const [posts, notices] = await Promise.all([latestPosts(database, ctx, works, 2), currentNotices(database, ctx)]);
+const [posts, notices, settings] = await Promise.all([latestPosts(database, ctx, works, 2), currentNotices(database, ctx), loadSettings(database)]);
 const pages = pagesFor(lang);
 const byId = new Map(works.map((w) => [w.id, w]));
 
@@ -153,7 +154,7 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
         ))}
         <aside class="accounts">
           <h3 class="mono kick">{t('官方账号')}</h3>
-          {SITE.accounts.map((a) => (
+          {settings.accounts.map((a) => (
             <a class="tile" href={a.href} target="_blank" rel="noopener">
               <Icon name={a.id === 'site' ? 'globe' : a.id} size={18} stroke={1.8} />
               <span class="name">{a.id === 'site' ? t('官网') : a.label}</span>

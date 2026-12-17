@@ -169,6 +169,8 @@ export interface FileRow {
   pub_clip: string | null;
   pub_quality: string | null;
   pub_download: number | null;
+  /** 资料库分类 (migration 0022, lib/public/archive.ts): null by the kind of file, 'none' not listed. */
+  archive: string | null;
 }
 
 /** Machine-read facts about a file (`format` column), written by the import tools. */

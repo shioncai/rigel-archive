@@ -1,64 +1,70 @@
 ---
+// A work's fields (作品页「信息」, 新建作品): what the public site shows first — title and its translations, form,
+// 名义, series, date, 首发活动 (the 年表's 活动 come from it), catalogue number, description and links — then, folded,
+// what only the admin uses (the artist written into tagged downloads, the declared track count, aliases for
+// matching folders, a private note). Translations are shown when `translations` is given (an existing work).
 import type { ReleaseRow } from '../lib/db';
 import { NEW_FORM, loadForms } from '../lib/forms';
 import { aliasesToText, linksToText, loadEras } from '../lib/releases';
 
 interface Props {
   release?: Partial<ReleaseRow>;
+  /** `${field}/${lang}` → text, for the title and description in each language. */
+  translations?: Map<string, string>;
 }
 const r = Astro.props.release ?? {};
+const tr = Astro.props.translations;
 const { t } = Astro.locals;
 const [eras, forms] = await Promise.all([loadEras(), loadForms()]);
 const current = r.form ?? (r.id ? '' : 'album');
+const LANGS = [['zh', t('中文')], ['ja', t('日文')], ['en', t('英文')]] as const;
 ---
 
-<div class="form-grid">
-  <label for="title">{t('标题（原文）')}</label>
-  <input id="title" type="text" name="title" value={r.title ?? ''} required />
-  <label for="title_reading">{t('读音')}</label>
-  <input id="title_reading" type="text" name="title_reading" value={r.title_reading ?? ''} />
-  <label for="catalog_no">{t('编号')}</label>
-  <input id="catalog_no" type="text" name="catalog_no" value={r.catalog_no ?? ''} placeholder="RTCD-014" />
-  <label for="era_id">{t('名义')}</label>
-  <select id="era_id" name="era_id">
-    {eras.map((e) => <option value={e.id} selected={(r.era_id ?? eras[0]?.id) === e.id}>{e.name}</option>)}
-  </select>
-  <label for="artist">{t('艺术家（整理版标签）')}</label>
-  <input id="artist" type="text" name="artist" value={r.artist ?? ''} placeholder={t('留空则用名义名称，如 Rigël Theatre')} />
-  <label for="form">{t('形式')}</label>
-  <span class="form-choice">
-    <select id="form" name="form" data-form-select required>
-      {!forms.has(current) && <option value="" selected>{t('（请选择）')}</option>}
-      {forms.options(t).map((o) => <option value={o.id} selected={o.id === current}>{o.label}</option>)}
-      <option value={NEW_FORM}>{t('＋ 新形式…')}</option>
+<div class="fields release-fields">
+  <label class="wide">{t('标题（原文）')}<input type="text" name="title" value={r.title ?? ''} required /></label>
+  {tr && LANGS.map(([code, name]) => (
+    <label>{t('标题 · {lang}', { lang: name })}<input type="text" name={`title_${code}`} value={tr.get(`title/${code}`) ?? ''} placeholder={code === 'ja' ? t('原文不是日文时填写') : ''} /></label>
+  ))}
+  <label>{t('形式')}
+    <span class="form-choice">
+      <select name="form" data-form-select required>
+        {!forms.has(current) && <option value="" selected>{t('（请选择）')}</option>}
+        {forms.options(t).map((o) => <option value={o.id} selected={o.id === current}>{o.label}</option>)}
+        <option value={NEW_FORM}>{t('＋ 新形式…')}</option>
+      </select>
+      <input type="text" name="new_form" maxlength="40" data-new-form hidden placeholder={t('新形式的名称，如「EP」「会场限定」')} />
+    </span>
+  </label>
+  <label>{t('名义')}
+    <select name="era_id">
+      {eras.map((e) => <option value={e.id} selected={(r.era_id ?? eras[0]?.id) === e.id}>{e.name}</option>)}
     </select>
-    <input type="text" name="new_form" maxlength="40" data-new-form hidden placeholder={t('新形式的名称，如「EP」「会场限定」')} />
-    <a class="small" href="/admin/types#forms">{t('管理形式')}</a>
-  </span>
-  <label for="series">{t('系列')}</label>
-  <input id="series" type="text" name="series" value={r.series ?? ''} placeholder="SOLROS/Lengsel、LYRA …" />
-  <label for="release_date">{t('发行日期')}</label>
-  <input id="release_date" type="text" name="release_date" value={r.release_date ?? ''} placeholder={t('YYYY-MM-DD（可只填年或年月）')} />
-  <label for="event">{t('首发活动')}</label>
-  <input id="event" type="text" name="event" value={r.event ?? ''} placeholder="M3-2026秋 …" />
-  <label for="track_count">{t('曲数')}</label>
-  <input id="track_count" type="number" min="0" name="track_count" value={r.track_count ?? ''} />
-  <label for="price">{t('价格')}</label>
-  <input id="price" type="text" name="price" value={r.price ?? ''} />
-  <label for="aliases">{t('别名（每行一个）')}</label>
-  <textarea id="aliases" name="aliases" placeholder={t('用于匹配文件夹和文件名')}>{aliasesToText(r.aliases ?? '[]')}</textarea>
-  <label for="links">{t('链接（每行「名称 网址」）')}</label>
-  <textarea id="links" name="links" placeholder="official https://rigeltheatre.com/…">{linksToText(r.links ?? '{}')}</textarea>
-  <label for="description">{t('介绍')}</label>
-  <textarea id="description" name="description">{r.description ?? ''}</textarea>
-  <label for="note">{t('管理备注（不公开）')}</label>
-  <textarea id="note" name="note">{r.note ?? ''}</textarea>
-  <label for="state">{t('发布状态')}</label>
-  <select id="state" name="state">
-    <option value="draft" selected={(r.state ?? 'draft') === 'draft'}>{t('草稿（不公开）')}</option>
-    <option value="published" selected={r.state === 'published'}>{t('已发布')}</option>
-  </select>
+  </label>
+  <label>{t('系列')}<input type="text" name="series" value={r.series ?? ''} placeholder="SOLROS/Lengsel …" /></label>
+  <label>{t('发行日期')}<input type="text" name="release_date" value={r.release_date ?? ''} placeholder={t('YYYY-MM-DD（可只填年或年月）')} /></label>
+  <label>{t('首发活动')}<input type="text" name="event" value={r.event ?? ''} placeholder="M3-2026秋 …" /><span class="hint">{t('年表的「活动」由此生成')}</span></label>
+  <label>{t('编号')}<input type="text" name="catalog_no" value={r.catalog_no ?? ''} placeholder="RTCD-014" /></label>
+  <label class="wide">{t('介绍（原文）')}<textarea name="description" rows="4">{r.description ?? ''}</textarea></label>
+  {tr && LANGS.map(([code, name]) => (
+    <label>{t('介绍 · {lang}', { lang: name })}<textarea name={`description_${code}`} rows="4">{tr.get(`description/${code}`) ?? ''}</textarea></label>
+  ))}
+  <label class="wide">{t('链接（每行「名称 网址」）')}<textarea name="links" rows="2" placeholder="official https://rigeltheatre.com/…">{linksToText(r.links ?? '{}')}</textarea></label>
 </div>
+<details class="more-fields">
+  <summary>{t('更多：下载标签、别名、管理备注')}</summary>
+  <div class="fields">
+    <label>{t('艺术家（整理版标签）')}<input type="text" name="artist" value={r.artist ?? ''} placeholder={t('留空则用名义名称，如 Rigël Theatre')} /></label>
+    <label>{t('曲数')}<input type="number" min="0" name="track_count" value={r.track_count ?? ''} /></label>
+    <label class="wide">{t('别名（每行一个，用于匹配文件夹和文件名）')}<textarea name="aliases" rows="2">{aliasesToText(r.aliases ?? '[]')}</textarea></label>
+    <label class="wide">{t('管理备注（不公开）')}<textarea name="note" rows="2">{r.note ?? ''}</textarea></label>
+  </div>
+</details>
+<input type="hidden" name="state" value={r.state ?? 'draft'} />
+
+<style>
+  .form-choice { display: flex; gap: 6px; }
+  .form-choice select, .form-choice input { flex: 1; min-width: 0; }
+</style>
 
 <script>
   // 「＋ 新形式…」 asks for the new form's name.

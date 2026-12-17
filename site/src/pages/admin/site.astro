@@ -1,18 +1,32 @@
 ---
-// 公开站内容 (设计文档「公开站方案 · 2026-12 改版」): what the public site shows that does not come from the catalogue —
-// the author's posts on the home page (近况: the link, the text as posted, translations; on X the text can be fetched
-// by itself), the notice pinned above them, and the 年表's entries of its own and changes to its automatic ones
-// (a work's release, an event its works name: hide, mark 重点, retitle). Saved through lib/site-content.ts.
+// 公开站内容: what the public site shows that does not come from the catalogue, in tabs —
+//   近况      the author's posts on the home page (the link, the text as posted, translations; X fills them in)
+//   置顶公告  the notice pinned above them, between its dates
+//   年表      every entry, automatic (a work's release, an event its works name) and the site's own: 重点 and
+//             隐藏 at a click, retitled or redated in place
+//   资料库    which category each file is listed under (by its kind unless chosen here), or none
+//   名义      the names the circle worked under: years, descriptions and translated names
+//   站点信息  the circle's accounts, the contact address, the about page's paragraphs and its 更新记录
+// Saved through lib/site-content.ts and lib/site-settings.ts: every save is in 修改记录 and can be undone.
 import Admin from '../../layouts/Admin.astro';
 import { batchSince } from '../../lib/changes';
 import { db } from '../../lib/db';
 import { withParams } from '../../lib/format';
-import { errorText, UserError } from '../../lib/i18n';
+import { errorText, N_, UserError } from '../../lib/i18n';
+import { ARCHIVE_KINDS, ARCHIVE_LABELS } from '../../lib/public/archive';
+import { publicWorks } from '../../lib/public/catalog';
+import { timelineItems, type TimelineItem } from '../../lib/public/content';
+import { NO_MEDIA } from '../../lib/public/media';
+import { siteLangOf } from '../../lib/public/paths';
 import {
-  CONTENT_LANGS, deleteEntry, deleteNotice, deletePost, loadContent, saveEntry, saveNotice, savePost, TIMELINE_KINDS, type Texts,
+  ARCHIVE_CHOICE_LABELS, ARCHIVE_CHOICES, ARCHIVE_PAGE, archiveOverview, CONTENT_LANGS, deleteEntry, deleteNotice, deletePost, loadContent, loadEras,
+  moveEra, saveEntry, saveEra, saveNotice, savePost, setArchiveCategory, setEntryFlag, TIMELINE_KINDS, type Texts,
 } from '../../lib/site-content';
+import { ABOUT_KEYS, deleteLog, loadChangelog, loadSettings, saveLog, saveSettings } from '../../lib/site-settings';
+import { loadTypes } from '../../lib/types';
 
-const { t } = Astro.locals;
+const { t, lang } = Astro.locals;
+const TABS = ['posts', 'notices', 'timeline', 'archive', 'eras', 'about'] as const;
 
 if (Astro.request.method === 'POST') {
   const started = new Date().toISOString();
@@ -21,6 +35,10 @@ if (Astro.request.method === 'POST') {
   const id = String(form.get('id') ?? '') || null;
   const section = String(form.get('section') ?? '');
   const saved = (n: number) => (n ? t('已保存（{n} 处改动）', { n }) : t('没有改动'));
+  const tab: Record<string, (typeof TABS)[number]> = {
+    post: 'posts', post_delete: 'posts', notice: 'notices', notice_delete: 'notices', entry: 'timeline', entry_delete: 'timeline', entry_flag: 'timeline',
+    archive: 'archive', era: 'eras', era_move: 'eras', settings: 'about', log: 'about', log_delete: 'about',
+  };
   try {
     let msg: string;
     switch (section) {
@@ -30,177 +48,608 @@ if (Astro.request.method === 'POST') {
       case 'notice_delete': await deleteNotice(actor, id ?? ''); msg = t('已删除'); break;
       case 'entry': msg = saved(await saveEntry(actor, id, form)); break;
       case 'entry_delete': await deleteEntry(actor, id ?? ''); msg = t('已删除'); break;
+      case 'entry_flag': {
+        const flag = String(form.get('flag'));
+        if (flag !== 'featured' && flag !== 'hidden') throw new UserError('未知的表单');
+        msg = saved(await setEntryFlag(actor, String(form.get('key') ?? ''), flag, String(form.get('value') ?? '')));
+        break;
+      }
+      case 'archive': msg = saved(await setArchiveCategory(actor, form.getAll('file').map(String), String(form.get('value') ?? ''))); break;
+      case 'era': msg = saved(await saveEra(actor, id ?? '', form)); break;
+      case 'era_move': msg = saved(await moveEra(actor, id ?? '', Number(form.get('step')))); break;
+      case 'settings': msg = saved(await saveSettings(actor, form)); break;
+      case 'log': msg = saved(await saveLog(actor, id, form)); break;
+      case 'log_delete': await deleteLog(actor, id ?? ''); msg = t('已删除'); break;
       default: throw new UserError('未知的表单');
     }
     const undo = await batchSince(db(), actor, started);
-    const anchor = section.startsWith('post') ? '#posts' : section.startsWith('notice') ? '#notices' : '#timeline';
-    return Astro.redirect(withParams(Astro.url, { msg, err: null, undo }) + anchor, 303);
+    const anchor = String(form.get('anchor') ?? '') || tab[section] || '';
+    return Astro.redirect(withParams(Astro.url, { msg, err: null, undo }) + (anchor ? `#${anchor}` : ''), 303);
   } catch (e) {
-    return Astro.redirect(withParams(Astro.url, { err: errorText(e, t), msg: null }), 303);
+    return Astro.redirect(withParams(Astro.url, { err: errorText(e, t), msg: null }) + (tab[section] ? `#${tab[section]}` : ''), 303);
   }
 }
 
-const { posts, notices, entries, texts } = await loadContent();
-const { results: releases } = await db()
-  .prepare("SELECT id, title, catalog_no, release_date, event FROM releases WHERE state = 'published' ORDER BY release_date DESC NULLS LAST, title")
-  .all<{ id: string; title: string; catalog_no: string | null; release_date: string | null; event: string | null }>();
-// The 年表's automatic entries (lib/public/content.ts): each dated work, each event a work names.
-const autos = [
-  ...[...new Set(releases.filter((r) => r.event && r.release_date).map((r) => r.event!))].map((e) => ({ key: `event:${e}`, label: `${t('活动')} · ${e}` })),
-  ...releases.filter((r) => r.release_date).map((r) => ({ key: `release:${r.id}`, label: `${r.release_date} · ${r.title}` })),
-];
-const autoLabel = new Map(autos.map((a) => [a.key, a.label]));
+const database = db();
+const siteLang = siteLangOf(lang);
+const q = Astro.url.searchParams;
+const archiveCat = [...ARCHIVE_KINDS, 'none'].includes(q.get('cat') ?? '') ? q.get('cat')! : 'score';
+const archiveQ = (q.get('q') ?? '').trim().slice(0, 80);
+const archivePage = Math.max(0, Number(q.get('page')) || 0);
+
+const [{ posts, notices, texts }, { results: releases }, eras, settings, log, archive, types] = await Promise.all([
+  loadContent(),
+  database
+    .prepare('SELECT id, title, catalog_no, release_date FROM releases ORDER BY release_date DESC NULLS LAST, title')
+    .all<{ id: string; title: string; catalog_no: string | null; release_date: string | null }>(),
+  loadEras(),
+  loadSettings(database),
+  loadChangelog(database),
+  archiveOverview(archiveCat, archiveQ, archivePage),
+  loadTypes(database),
+]);
+const works = await publicWorks(database, { t, lang: siteLang, urls: NO_MEDIA });
+const timeline = await timelineItems(database, { t, lang: siteLang, urls: NO_MEDIA }, works);
+
 const LANG_LABEL: Record<string, string> = { zh: t('中文'), ja: t('日文'), en: t('英文') };
 const KIND_LABEL: Record<string, string> = { release: t('发行'), event: t('活动'), era: t('名义'), game: t('音游'), other: t('其他') };
 const PLATFORM: Record<string, string> = { x: 'X', facebook: 'Facebook', other: t('其他') };
-const tx = (map: Texts | undefined, id: string, field: string, lang: string) => map?.get(`${id}/${field}/${lang}`) ?? '';
+const tx = (map: Texts | undefined, id: string, field: string, l: string) => map?.get(`${id}/${field}/${l}`) ?? '';
 const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
-const live = (n: { starts_on: string | null; ends_on: string | null }) => (!n.starts_on || n.starts_on <= today) && (!n.ends_on || n.ends_on >= today);
-const own = entries.filter((e) => !e.auto_key);
-const changed = entries.filter((e) => e.auto_key);
+const noticeState = (n: { starts_on: string | null; ends_on: string | null }) =>
+  n.starts_on && n.starts_on > today ? 'soon' : n.ends_on && n.ends_on < today ? 'over' : 'live';
+const excerpt = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+// 年表: by year, newest first.
+const years = [...new Set(timeline.map((e) => e.date.slice(0, 4)))].sort().reverse();
+const tlCount = (f: (e: TimelineItem) => boolean) => timeline.filter(f).length;
+/** What the ★ button sends: the opposite of now, or back to automatic when that is what the entry would be by itself. */
+const featuredNext = (e: TimelineItem) => {
+  const next = !e.featured;
+  if (e.auto) return next === e.auto.featured ? '' : next ? '1' : '0';
+  return next ? '1' : '0';
+};
+const tlText = (e: TimelineItem, field: string, l: string) => (e.row ? tx(texts.get('timeline'), e.row.id, field, l) : '');
+
+// 资料库
+const archiveHref = (change: Record<string, string | null>) => withParams(Astro.url, { cat: archiveCat, q: archiveQ || null, page: null, msg: null, err: null, undo: null, ...change }) + '#archive';
+const catLabel = (c: string | null) => t(ARCHIVE_CHOICE_LABELS[c ?? ''] ?? c ?? '');
+const pages = Math.ceil(archive.total / ARCHIVE_PAGE);
+const ABOUT_LABELS: Record<string, string> = {
+  site: N_('关于本站'), unofficial: N_('以官方为准'), buy: N_('支持购买'), takedown: N_('下架申请'), after: N_('申请之后'),
+};
+const eraText = (id: string, map: Texts, field: string, l: string) => map.get(`${id}/${field}/${l}`) ?? '';
 ---
 
 <Admin title={t('公开站内容')}>
-  <p class="muted">{t('首页的「近况」与置顶公告、年表里本站自己整理的条目都在这里维护。保存后公开站几秒内更新，每次改动都记在修改记录里，可以撤销。')}</p>
+  <a slot="actions" class="button" href={`/${siteLang}/`} target="_blank" rel="noopener">{t('打开公开站')} ↗</a>
 
-  <h2 id="posts">{t('近况帖子')}</h2>
-  <p class="muted">{t('从作者的 X、Facebook 挑选收录，首页显示最新两条。X 的帖子只填链接即可，正文、作者和日期会自动取回；Facebook 需要手动填写。译文按访客的语言显示，访客也可以切换看原文。')}</p>
-  {[null, ...posts].map((p) => (
-    <details class="panel item" open={!p && posts.length === 0}>
-      <summary>
-        {p ? <><b>{p.posted_on}</b> · {PLATFORM[p.platform]} · {p.author}{p.hidden ? <span class="tag"> {t('已隐藏')}</span> : null}<span class="muted excerpt"> — {p.body.slice(0, 80)}</span></> : <b>{t('＋ 收录一条帖子')}</b>}
-      </summary>
-      <form method="post" class="content-form">
-        <input type="hidden" name="section" value="post" />
-        {p && <input type="hidden" name="id" value={p.id} />}
-        <label class="wide">{t('帖子链接')}<input type="url" name="url" value={p?.url ?? ''} required placeholder="https://x.com/15_RigelTheatre/status/…" /></label>
-        <label>{t('日期')}<input type="text" name="posted_on" value={p?.posted_on ?? ''} placeholder="2026-12-01" pattern="\d{4}-\d{2}-\d{2}" /></label>
-        <label>{t('作者')}<input type="text" name="author" value={p?.author ?? ''} placeholder="Rigël Theatre" maxlength="80" /></label>
-        <label>{t('相关作品（配图用它的封面）')}
-          <select name="release_id">
-            <option value="">{t('（无）')}</option>
-            {releases.map((r) => <option value={r.id} selected={p?.release_id === r.id}>{[r.release_date, r.catalog_no, r.title].filter(Boolean).join(' · ')}</option>)}
-          </select>
-        </label>
-        <label class="wide">{t('原文（留空时从 X 取回）')}<textarea name="body" rows="4">{p?.body ?? ''}</textarea></label>
-        {CONTENT_LANGS.map((l) => <label class="wide">{t('译文 · {lang}', { lang: LANG_LABEL[l] })}<textarea name={`body_${l}`} rows="3">{p ? tx(texts.get('post'), p.id, 'body', l) : ''}</textarea></label>)}
-        <label class="check"><input type="checkbox" name="hidden" value="1" checked={!!p?.hidden} /> {t('不在公开站显示')}</label>
-        <p class="actions">
-          <button class="primary" type="submit">{p ? t('保存') : t('收录')}</button>
-          {p && <button type="submit" class="danger small" form={`post-del-${p.id}`}>{t('删除')}</button>}
-        </p>
-      </form>
-      {p && <form method="post" id={`post-del-${p.id}`} hidden><input type="hidden" name="section" value="post_delete" /><input type="hidden" name="id" value={p.id} /></form>}
-    </details>
-  ))}
+  <nav class="tabbar" aria-label={t('公开站内容')}>
+    <button type="button" data-tab="posts">{t('近况')} <span class="n">{posts.length}</span></button>
+    <button type="button" data-tab="notices">{t('置顶公告')} <span class="n">{notices.length}</span></button>
+    <button type="button" data-tab="timeline">{t('年表')} <span class="n">{timeline.length}</span></button>
+    <button type="button" data-tab="archive">{t('资料库')}</button>
+    <button type="button" data-tab="eras">{t('名义')} <span class="n">{eras.length}</span></button>
+    <button type="button" data-tab="about">{t('站点信息')}</button>
+  </nav>
 
-  <h2 id="notices">{t('置顶公告')}</h2>
-  <p class="muted">{t('显示在首页「近况」的最上方，可设开始与结束日期（按日本时间）。适合新作发售、活动出展前后的告知。')}</p>
-  {[null, ...notices].map((n) => (
-    <details class="panel item" open={!n && notices.length === 0}>
-      <summary>
-        {n ? <><b>{[n.starts_on, n.ends_on].filter(Boolean).join(' – ') || t('一直显示')}</b>{live(n) ? <span class="tag on"> {t('显示中')}</span> : <span class="tag"> {t('不在显示期间')}</span>}<span class="muted excerpt"> — {n.body.slice(0, 80)}</span></> : <b>{t('＋ 新建公告')}</b>}
-      </summary>
-      <form method="post" class="content-form">
-        <input type="hidden" name="section" value="notice" />
-        {n && <input type="hidden" name="id" value={n.id} />}
-        <label class="wide">{t('内容')}<textarea name="body" rows="3" required>{n?.body ?? ''}</textarea></label>
-        <label class="wide">{t('链接（可空）')}<input type="text" name="link" value={n?.link ?? ''} placeholder="https://… 或 /zh/works/…" /></label>
-        <label>{t('开始日期')}<input type="text" name="starts_on" value={n?.starts_on ?? ''} placeholder="2026-12-01" /></label>
-        <label>{t('结束日期')}<input type="text" name="ends_on" value={n?.ends_on ?? ''} placeholder="2026-12-31" /></label>
-        {CONTENT_LANGS.map((l) => <label class="wide">{t('译文 · {lang}', { lang: LANG_LABEL[l] })}<textarea name={`body_${l}`} rows="2">{n ? tx(texts.get('notice'), n.id, 'body', l) : ''}</textarea></label>)}
-        <p class="actions">
-          <button class="primary" type="submit">{n ? t('保存') : t('新建')}</button>
-          {n && <button type="submit" class="danger small" form={`notice-del-${n.id}`}>{t('删除')}</button>}
-        </p>
-      </form>
-      {n && <form method="post" id={`notice-del-${n.id}`} hidden><input type="hidden" name="section" value="notice_delete" /><input type="hidden" name="id" value={n.id} /></form>}
-    </details>
-  ))}
+  <!-- ============================== 近况 -->
+  <section data-tab-panel="posts">
+    <div class="toolbar">
+      <span class="muted small">{t('首页显示最新两条。')}</span>
+      <span class="grow"></span>
+      <button type="button" class="primary" data-open="post-new">{t('＋ 收录帖子')}</button>
+    </div>
+    <div class="rows">
+      {[null, ...posts].map((p) => (
+        <details id={p ? `post-${p.id}` : 'post-new'} hidden={!p && posts.length > 0} open={!p && posts.length === 0}>
+          <summary class="row-sum">
+            <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+            {p ? (
+              <>
+                <span class="row-date">{p.posted_on}</span>
+                <span class="row-main"><span class="row-title">{p.author}</span><span class="row-sub">{excerpt(p.body)}</span></span>
+                <span class="row-side"><span class="chip">{PLATFORM[p.platform]}</span>{p.hidden ? <span class="chip ignored">{t('已隐藏')}</span> : null}</span>
+              </>
+            ) : <span class="row-main"><span class="row-title">{t('收录一条帖子')}</span></span>}
+          </summary>
+          <form method="post" class="row-body">
+            <input type="hidden" name="section" value="post" />
+            {p && <input type="hidden" name="id" value={p.id} />}
+            <div class="fields">
+              <label class="wide">{t('帖子链接')}<input type="url" name="url" value={p?.url ?? ''} required placeholder="https://x.com/15_RigelTheatre/status/…" />
+                <span class="hint">{t('X 的帖子只填链接即可，正文、作者和日期会自动取回。')}</span></label>
+              <label>{t('日期')}<input type="text" name="posted_on" value={p?.posted_on ?? ''} placeholder="2026-12-01" pattern="\d{4}-\d{2}-\d{2}" /></label>
+              <label>{t('作者')}<input type="text" name="author" value={p?.author ?? ''} placeholder="Rigël Theatre" maxlength="80" /></label>
+              <label>{t('相关作品（配图用它的封面）')}
+                <select name="release_id">
+                  <option value="">{t('（无）')}</option>
+                  {releases.map((r) => <option value={r.id} selected={p?.release_id === r.id}>{[r.release_date, r.catalog_no, r.title].filter(Boolean).join(' · ')}</option>)}
+                </select>
+              </label>
+              <label class="wide">{t('原文')}<textarea name="body" rows="5" placeholder={t('X 的帖子可留空')}>{p?.body ?? ''}</textarea></label>
+              {CONTENT_LANGS.map((l) => <label>{t('译文 · {lang}', { lang: LANG_LABEL[l] })}<textarea name={`body_${l}`} rows="4">{p ? tx(texts.get('post'), p.id, 'body', l) : ''}</textarea></label>)}
+              <label class="check wide"><input type="checkbox" name="hidden" value="1" checked={!!p?.hidden} /> {t('不在公开站显示')}</label>
+            </div>
+            <div class="form-actions">
+              <button class="primary" type="submit">{p ? t('保存') : t('收录')}</button>
+              <span class="grow"></span>
+              {p && <a class="small" href={p.url} target="_blank" rel="noopener">{t('打开原帖')} ↗</a>}
+              {p && <button type="submit" class="danger" form={`post-del-${p.id}`}>{t('删除')}</button>}
+            </div>
+          </form>
+          {p && <form method="post" id={`post-del-${p.id}`} hidden data-confirm={t('删除这条帖子？')}><input type="hidden" name="section" value="post_delete" /><input type="hidden" name="id" value={p.id} /></form>}
+        </details>
+      ))}
+      {posts.length === 0 && <p class="row-empty">{t('还没有收录帖子。')}</p>}
+    </div>
+  </section>
 
-  <h2 id="timeline">{t('年表')}</h2>
-  <p class="muted">{t('作品发行与它们首发的活动会自动列入年表。这里可以加本站自己的条目（名义更替、音游收录、其他大事），也可以隐藏、标为重点或改写自动条目。')}</p>
-  <h3>{t('本站的条目')}</h3>
-  {[null, ...own].map((e) => (
-    <details class="panel item" open={!e && own.length === 0}>
-      <summary>
-        {e ? <><b>{e.date}</b> · {KIND_LABEL[e.kind ?? 'other']} · {e.title}{e.featured ? <span class="tag on"> {t('重点')}</span> : null}{e.hidden ? <span class="tag"> {t('已隐藏')}</span> : null}</> : <b>{t('＋ 新建条目')}</b>}
-      </summary>
-      <form method="post" class="content-form">
+  <!-- ============================== 置顶公告 -->
+  <section data-tab-panel="notices" hidden>
+    <div class="toolbar">
+      <span class="muted small">{t('显示在首页「近况」上方，日期按日本时间。')}</span>
+      <span class="grow"></span>
+      <button type="button" class="primary" data-open="notice-new">{t('＋ 新建公告')}</button>
+    </div>
+    <div class="rows">
+      {[null, ...notices].map((n) => (
+        <details id={n ? `notice-${n.id}` : 'notice-new'} hidden={!n && notices.length > 0} open={!n && notices.length === 0}>
+          <summary class="row-sum">
+            <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+            {n ? (
+              <>
+                <span class="row-date">{[n.starts_on, n.ends_on].filter(Boolean).join(' – ') || t('一直显示')}</span>
+                <span class="row-main"><span class="row-sub">{excerpt(n.body)}</span></span>
+                <span class="row-side">
+                  {noticeState(n) === 'live' ? <span class="chip collected">{t('显示中')}</span> : noticeState(n) === 'soon' ? <span class="chip planned">{t('未开始')}</span> : <span class="chip ignored">{t('已结束')}</span>}
+                </span>
+              </>
+            ) : <span class="row-main"><span class="row-title">{t('新建公告')}</span></span>}
+          </summary>
+          <form method="post" class="row-body">
+            <input type="hidden" name="section" value="notice" />
+            {n && <input type="hidden" name="id" value={n.id} />}
+            <div class="fields">
+              <label class="wide">{t('内容')}<textarea name="body" rows="3" required>{n?.body ?? ''}</textarea></label>
+              <label class="wide">{t('链接（可空）')}<input type="text" name="link" value={n?.link ?? ''} placeholder="https://… / /zh/works/…" /></label>
+              <label>{t('开始日期')}<input type="text" name="starts_on" value={n?.starts_on ?? ''} placeholder="2026-12-01" /></label>
+              <label>{t('结束日期')}<input type="text" name="ends_on" value={n?.ends_on ?? ''} placeholder="2026-12-31" /></label>
+              {CONTENT_LANGS.map((l) => <label>{t('译文 · {lang}', { lang: LANG_LABEL[l] })}<textarea name={`body_${l}`} rows="3">{n ? tx(texts.get('notice'), n.id, 'body', l) : ''}</textarea></label>)}
+            </div>
+            <div class="form-actions">
+              <button class="primary" type="submit">{n ? t('保存') : t('新建')}</button>
+              <span class="grow"></span>
+              {n && <button type="submit" class="danger" form={`notice-del-${n.id}`}>{t('删除')}</button>}
+            </div>
+          </form>
+          {n && <form method="post" id={`notice-del-${n.id}`} hidden data-confirm={t('删除这条公告？')}><input type="hidden" name="section" value="notice_delete" /><input type="hidden" name="id" value={n.id} /></form>}
+        </details>
+      ))}
+      {notices.length === 0 && <p class="row-empty">{t('还没有公告。')}</p>}
+    </div>
+  </section>
+
+  <!-- ============================== 年表 -->
+  <section data-tab-panel="timeline" hidden>
+    <div class="toolbar">
+      <div class="pills" role="group" aria-label={t('筛选')} data-tl-filters>
+        <button type="button" data-tl-filter="all" aria-pressed="true">{t('全部')} <span class="n">{timeline.length}</span></button>
+        {(['release', 'event', 'era', 'game', 'other'] as const).map((k) => tlCount((e) => e.kind === k) > 0 && <button type="button" data-tl-filter={`kind:${k}`}>{KIND_LABEL[k]} <span class="n">{tlCount((e) => e.kind === k)}</span></button>)}
+        <button type="button" data-tl-filter="featured">★ {t('重点')} <span class="n">{tlCount((e) => e.featured && !e.hidden)}</span></button>
+        {tlCount((e) => e.hidden) > 0 && <button type="button" data-tl-filter="hidden">{t('已隐藏')} <span class="n">{tlCount((e) => e.hidden)}</span></button>}
+      </div>
+      <input type="search" placeholder={t('搜索标题')} data-tl-search aria-label={t('搜索标题')} />
+      <span class="grow"></span>
+      <button type="button" class="primary" data-open="entry-new">{t('＋ 新建条目')}</button>
+    </div>
+    <p class="muted small tl-note">{t('「发行」和「活动」按作品自动生成：活动名称来自作品的「首发活动」。可以直接在这里改写、标为重点或隐藏，也可以新建活动、名义更替等条目。')}</p>
+
+    <div class="rows tl-new" id="entry-new" hidden>
+      <form method="post" class="row-body">
         <input type="hidden" name="section" value="entry" />
-        {e && <input type="hidden" name="id" value={e.id} />}
-        <label>{t('日期')}<input type="text" name="date" value={e?.date ?? ''} required placeholder={t('2026、2026-12 或 2026-12-01')} /></label>
-        <label>{t('类别')}
-          <select name="kind">{TIMELINE_KINDS.filter((k) => k !== 'release').map((k) => <option value={k} selected={e?.kind === k}>{KIND_LABEL[k]}</option>)}</select>
-        </label>
-        <label class="wide">{t('标题')}<input type="text" name="title" value={e?.title ?? ''} required maxlength="200" /></label>
-        <label class="wide">{t('说明（可空）')}<textarea name="detail" rows="2">{e?.detail ?? ''}</textarea></label>
-        <label class="wide">{t('链接（可空）')}<input type="text" name="link" value={e?.link ?? ''} placeholder="https://… 或 /zh/…" /></label>
-        {CONTENT_LANGS.map((l) => <label>{t('标题 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`title_${l}`} value={e ? tx(texts.get('timeline'), e.id, 'title', l) : ''} /></label>)}
-        {CONTENT_LANGS.map((l) => <label>{t('说明 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`detail_${l}`} value={e ? tx(texts.get('timeline'), e.id, 'detail', l) : ''} /></label>)}
-        <label class="check"><input type="checkbox" name="featured" value="1" checked={!!e?.featured} /> {t('重点')}</label>
-        <label class="check"><input type="checkbox" name="hidden" value="1" checked={!!e?.hidden} /> {t('不在公开站显示')}</label>
-        <p class="actions">
-          <button class="primary" type="submit">{e ? t('保存') : t('新建')}</button>
-          {e && <button type="submit" class="danger small" form={`entry-del-${e.id}`}>{t('删除')}</button>}
-        </p>
+        <h3 class="form-title">{t('新建条目')}</h3>
+        <div class="fields">
+          <label>{t('日期')}<input type="text" name="date" required placeholder="2026-12-01" /></label>
+          <label>{t('类别')}<select name="kind">{TIMELINE_KINDS.filter((k) => k !== 'release').map((k) => <option value={k}>{KIND_LABEL[k]}</option>)}</select></label>
+          <label class="wide">{t('标题')}<input type="text" name="title" required maxlength="200" /></label>
+          <label class="wide">{t('说明（可空）')}<input type="text" name="detail" /></label>
+          <label class="wide">{t('链接（可空）')}<input type="text" name="link" placeholder="https://… / /zh/…" /></label>
+          {CONTENT_LANGS.map((l) => <label>{t('标题 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`title_${l}`} /></label>)}
+          <label class="check wide"><input type="checkbox" name="featured" value="1" /> ★ {t('重点')}</label>
+        </div>
+        <div class="form-actions"><button class="primary" type="submit">{t('新建')}</button><button type="button" data-close="entry-new">{t('取消')}</button></div>
       </form>
-      {e && <form method="post" id={`entry-del-${e.id}`} hidden><input type="hidden" name="section" value="entry_delete" /><input type="hidden" name="id" value={e.id} /></form>}
-    </details>
-  ))}
+    </div>
 
-  <h3>{t('对自动条目的修改')}</h3>
-  {[null, ...changed].map((e) => (
-    <details class="panel item">
-      <summary>
-        {e ? <><b>{autoLabel.get(e.auto_key!) ?? e.auto_key}</b>{e.hidden ? <span class="tag"> {t('已隐藏')}</span> : null}{e.featured === 1 ? <span class="tag on"> {t('重点')}</span> : e.featured === 0 ? <span class="tag"> {t('非重点')}</span> : null}{e.title ? <span class="muted excerpt"> — {e.title}</span> : null}</> : <b>{t('＋ 修改一个自动条目')}</b>}
-      </summary>
-      <form method="post" class="content-form">
-        <input type="hidden" name="section" value="entry" />
-        {e && <input type="hidden" name="id" value={e.id} />}
-        <label class="wide">{t('自动条目')}
-          <select name="auto_key" required>
-            {!e && <option value="">{t('（选择）')}</option>}
-            {autos.map((a) => <option value={a.key} selected={e?.auto_key === a.key}>{a.label}</option>)}
-            {e && !autoLabel.has(e.auto_key!) && <option value={e.auto_key!} selected>{e.auto_key}</option>}
-          </select>
-        </label>
-        <label>{t('重点')}
-          <select name="featured">
-            <option value="" selected={e?.featured === null || !e}>{t('自动（带编号的专辑）')}</option>
-            <option value="1" selected={e?.featured === 1}>{t('是')}</option>
-            <option value="0" selected={e?.featured === 0}>{t('否')}</option>
-          </select>
-        </label>
-        <label>{t('日期（留空用作品的）')}<input type="text" name="date" value={e?.date ?? ''} placeholder="2026-12-01" /></label>
-        <label class="wide">{t('标题（留空用自动的）')}<input type="text" name="title" value={e?.title ?? ''} maxlength="200" /></label>
-        <label class="wide">{t('说明（留空用自动的）')}<input type="text" name="detail" value={e?.detail ?? ''} /></label>
-        <label class="wide">{t('链接（留空用作品页）')}<input type="text" name="link" value={e?.link ?? ''} /></label>
-        {CONTENT_LANGS.map((l) => <label>{t('标题 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`title_${l}`} value={e ? tx(texts.get('timeline'), e.id, 'title', l) : ''} /></label>)}
-        <label class="check"><input type="checkbox" name="hidden" value="1" checked={!!e?.hidden} /> {t('不在年表显示')}</label>
-        <p class="actions">
-          <button class="primary" type="submit">{t('保存')}</button>
-          {e && <button type="submit" class="danger small" form={`entry-del-${e.id}`} title={t('恢复为自动条目')}>{t('撤销修改')}</button>}
-        </p>
+    {years.map((y) => (
+      <div class="tl-year" data-year={y}>
+        <h3 class="tl-year-h">{y}</h3>
+        <div class="rows">
+          {timeline.filter((e) => e.date.startsWith(y)).map((e) => {
+            const rowId = e.row?.id;
+            return (
+              <div class="row tl-row" data-kind={e.kind} data-featured={e.featured && !e.hidden ? '1' : undefined} data-hidden={e.hidden ? '1' : undefined} data-title={`${e.title} ${e.detail ?? ''}`.toLowerCase()}>
+                <div class="row-sum" data-toggle-row>
+                  <span class="row-date">{e.date.length > 4 ? e.date.slice(5) : '—'}</span>
+                  <span class={`chip k-${e.kind}`}>{KIND_LABEL[e.kind]}</span>
+                  <span class="row-main" class:list={[{ 'is-hidden': e.hidden }]}>
+                    <span class="row-title">{e.title}</span>
+                    {e.detail && <span class="row-sub">{e.detail}</span>}
+                  </span>
+                  <span class="row-side">
+                    {e.row && e.auto && <span class="chip" title={t('已改写自动条目')}>{t('已改写')}</span>}
+                    <form method="post" class="inline">
+                      <input type="hidden" name="section" value="entry_flag" />
+                      <input type="hidden" name="key" value={e.auto ? e.key : rowId} />
+                      <input type="hidden" name="flag" value="featured" />
+                      <input type="hidden" name="value" value={featuredNext(e)} />
+                      <button type="submit" class:list={['flag', { on: e.featured }]} title={e.featured ? t('取消重点') : t('标为重点')} aria-pressed={e.featured ? 'true' : 'false'}>
+                        <svg class="star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z" /></svg><span class="ft">{t('重点')}</span>
+                      </button>
+                    </form>
+                    <form method="post" class="inline">
+                      <input type="hidden" name="section" value="entry_flag" />
+                      <input type="hidden" name="key" value={e.auto ? e.key : rowId} />
+                      <input type="hidden" name="flag" value="hidden" />
+                      <input type="hidden" name="value" value={e.hidden ? '0' : '1'} />
+                      <button type="submit" class:list={['flag', { off: e.hidden }]} title={e.hidden ? t('在年表显示') : t('不在年表显示')}>
+                        {e.hidden ? <><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.4 5.3A9.6 9.6 0 0 1 12 5c5 0 8.5 4.5 9.5 7a13 13 0 0 1-2.6 3.6M6.3 6.4C4.4 7.7 3.1 9.6 2.5 12c1 2.5 4.5 7 9.5 7 1.6 0 3-.4 4.3-1.1" /></svg><span class="ft">{t('已隐藏')}</span></>
+                          : <><svg viewBox="0 0 24 24"><path d="M2.5 12C3.5 9.5 7 5 12 5s8.5 4.5 9.5 7c-1 2.5-4.5 7-9.5 7s-8.5-4.5-9.5-7z" /><circle cx="12" cy="12" r="2.6" /></svg><span class="ft">{t('显示')}</span></>}
+                      </button>
+                    </form>
+                    <button type="button" class="flag" data-edit-row>{t('编辑')}</button>
+                  </span>
+                </div>
+                <div class="row-body" hidden>
+                  <form method="post">
+                    <input type="hidden" name="section" value="entry" />
+                    {rowId && <input type="hidden" name="id" value={rowId} />}
+                    {e.auto && <input type="hidden" name="auto_key" value={e.key} />}
+                    <input type="hidden" name="featured" value={e.row ? (e.row.featured === null ? '' : String(e.row.featured)) : ''} />
+                    {e.hidden && <input type="hidden" name="hidden" value="1" />}
+                    {e.auto && e.kind === 'event' && (
+                      <p class="muted small">
+                        {t('这个活动来自这些作品的「首发活动」：')}
+                        {e.works.map((w, i) => <>{i > 0 && t('、')}<a href={`/admin/releases/${w.id}#info`}>{w.title}</a></>)}
+                      </p>
+                    )}
+                    {e.auto && e.kind === 'release' && e.work && <p class="muted small"><a href={`/admin/releases/${e.work.id}#info`}>{t('到作品页修改作品本身 ›')}</a></p>}
+                    <div class="fields">
+                      <label>{t('日期')}<input type="text" name="date" value={e.row?.date ?? ''} required={!e.auto} placeholder={e.auto?.date ?? '2026-12-01'} /></label>
+                      {!e.auto && <label>{t('类别')}<select name="kind">{TIMELINE_KINDS.filter((k) => k !== 'release').map((k) => <option value={k} selected={e.kind === k}>{KIND_LABEL[k]}</option>)}</select></label>}
+                      <label class="wide">{t('标题')}<input type="text" name="title" value={e.row?.title ?? ''} required={!e.auto} placeholder={e.auto?.title ?? ''} maxlength="200" /></label>
+                      <label class="wide">{t('说明')}<input type="text" name="detail" value={e.row?.detail ?? ''} placeholder={e.auto?.detail ?? ''} /></label>
+                      <label class="wide">{t('链接')}<input type="text" name="link" value={e.row?.link ?? ''} placeholder={e.auto ? (e.auto.href ? t('（作品页）') : '') : 'https://… / /zh/…'} /></label>
+                      {CONTENT_LANGS.map((l) => <label>{t('标题 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`title_${l}`} value={tlText(e, 'title', l)} /></label>)}
+                      {!e.auto && CONTENT_LANGS.map((l) => <label>{t('说明 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`detail_${l}`} value={tlText(e, 'detail', l)} /></label>)}
+                    </div>
+                    {e.auto && <p class="muted small">{t('留空的栏位用自动生成的内容。')}</p>}
+                    <div class="form-actions">
+                      <button class="primary" type="submit">{t('保存')}</button>
+                      <button type="button" data-edit-row>{t('取消')}</button>
+                      <span class="grow"></span>
+                      {rowId && e.auto && <button type="submit" class="danger" form={`entry-del-${rowId}`}>{t('恢复为自动条目')}</button>}
+                      {rowId && !e.auto && <button type="submit" class="danger" form={`entry-del-${rowId}`}>{t('删除')}</button>}
+                    </div>
+                  </form>
+                  {rowId && <form method="post" id={`entry-del-${rowId}`} hidden data-confirm={e.auto ? t('撤销对这个条目的所有改写？') : t('删除这个条目？')}><input type="hidden" name="section" value="entry_delete" /><input type="hidden" name="id" value={rowId} /></form>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ))}
+    {timeline.length === 0 && <div class="rows"><p class="row-empty">{t('还没有条目：发布带日期的作品后会自动出现。')}</p></div>}
+    <p class="row-empty" data-tl-none hidden>{t('没有符合条件的条目。')}</p>
+  </section>
+
+  <!-- ============================== 资料库 -->
+  <section data-tab-panel="archive" hidden>
+    <div class="toolbar">
+      <nav class="pills" aria-label={t('分类')}>
+        {[...ARCHIVE_KINDS, 'none'].map((k) => {
+          const c = archive.counts.get(k);
+          return (
+            <a href={archiveHref({ cat: k, q: null })} aria-current={!archiveQ && archiveCat === k ? 'true' : undefined}>
+              {k === 'none' ? t('不列入') : t(ARCHIVE_LABELS[k as keyof typeof ARCHIVE_LABELS].name)} <span class="n">{c?.n ?? 0}</span>
+            </a>
+          );
+        })}
+      </nav>
+      <span class="grow"></span>
+      <form method="get" class="inline archive-search">
+        <input type="hidden" name="cat" value={archiveCat} />
+        <input type="search" name="q" value={archiveQ} placeholder={t('按文件名搜索所有文件')} aria-label={t('按文件名搜索所有文件')} />
       </form>
-      {e && <form method="post" id={`entry-del-${e.id}`} hidden><input type="hidden" name="section" value="entry_delete" /><input type="hidden" name="id" value={e.id} /></form>}
-    </details>
-  ))}
+    </div>
+    <p class="muted small">
+      {archiveQ ? t('文件名含「{q}」的文件：{n} 个', { q: archiveQ, n: archive.total })
+        : archiveCat === 'none'
+          ? t('手动设为不列入资料库的文件。')
+          : t('公开站「资料库 · {name}」：{shown} 个显示中（共 {n} 个，其余在草稿作品或权属未定）', {
+            name: t(ARCHIVE_LABELS[archiveCat as keyof typeof ARCHIVE_LABELS].name), shown: archive.counts.get(archiveCat)?.shown ?? 0, n: archive.counts.get(archiveCat)?.n ?? 0,
+          })}
+      {' '}{t('没有手动设定的文件按类型自动归类：网页、视频、MIDI、BMS；乐谱需要手动设定（或「用途」为乐谱）。')}
+    </p>
+    <form method="post" class="archive-form" data-archive-form>
+      <input type="hidden" name="section" value="archive" />
+      <input type="hidden" name="anchor" value="archive" />
+      <div class="pub-bar archive-bar" data-archive-bar hidden>
+        <b>{t('已选')} <span data-count>0</span></b>
+        <label>{t('改为')}
+          <select name="value">
+            {['', ...ARCHIVE_CHOICES].map((c) => <option value={c}>{catLabel(c)}</option>)}
+          </select>
+        </label>
+        <button type="submit" class="primary">{t('应用')}</button>
+        <span class="pub-bar-sp"></span>
+        <button type="button" class="link" data-archive-clear>{t('取消选择')}</button>
+      </div>
+      <table class="grid archive-table">
+        <thead><tr><th class="pick"><input type="checkbox" data-archive-all aria-label={t('全选')} /></th><th>{t('文件')}</th><th>{t('作品 · 版本')}</th><th>{t('分类')}</th><th>{t('公开站')}</th></tr></thead>
+        <tbody>
+          {archive.rows.map((r) => (
+            <tr>
+              <td class="pick"><input type="checkbox" name="file" value={r.id} data-archive-pick aria-label={t('选择 {name}', { name: r.name })} /></td>
+              <td class="a-name"><a href={`/admin/files/${r.id}`}>{r.name}</a> <span class="muted small">{r.ext.toUpperCase()}</span></td>
+              <td class="small"><a href={`/admin/releases/${r.release_id}`}>{r.release_title}</a> · <a class="muted" href={`/admin/editions/${r.edition_id}`}>{types.editionLabel({ slot: r.slot, name: r.edition_name }, t)}</a></td>
+              <td class="small">
+                {r.cat ? <span class:list={['chip', { collected: !!r.archive && r.archive !== 'none' }]}>{catLabel(r.cat)}</span> : <span class="muted">—</span>}
+                {r.archive ? <span class="muted"> {t('手动')}</span> : r.cat ? <span class="muted"> {t('自动')}</span> : null}
+              </td>
+              <td class="small">{r.shown ? <span class="ok-text">{t('显示中')}</span> : <span class="muted">{t('不显示')}</span>}</td>
+            </tr>
+          ))}
+          {archive.rows.length === 0 && <tr><td colspan="5" class="muted">{t('没有文件。')}</td></tr>}
+        </tbody>
+      </table>
+    </form>
+    {pages > 1 && (
+      <p class="pager">
+        {archivePage > 0 && <a class="button" href={archiveHref({ page: String(archivePage - 1) })}>{t('‹ 上一页')}</a>}
+        <span class="muted">{archivePage + 1} / {pages}</span>
+        {archivePage + 1 < pages && <a class="button" href={archiveHref({ page: String(archivePage + 1) })}>{t('下一页 ›')}</a>}
+      </p>
+    )}
+  </section>
+
+  <!-- ============================== 名义 -->
+  <section data-tab-panel="eras" hidden>
+    <p class="muted small">{t('名义按这里的顺序（从早到晚）显示在公开站。介绍没有对应语言时显示日文。')}</p>
+    <div class="rows">
+      {eras.map((e, i) => (
+        <div class="row" id={`era-${e.id}`}>
+          <div class="row-sum" data-toggle-row>
+            <span class="row-date">{e.years ?? '—'}</span>
+            <span class="row-main"><span class="row-title">{e.name}</span><span class="row-sub">{excerpt(eraText(e.id, e.texts, 'description', siteLang) || eraText(e.id, e.texts, 'description', 'ja'), 70)}</span></span>
+            <span class="row-side">
+              <span class="muted small">{t('{n} 个作品', { n: e.works })}</span>
+              <form method="post" class="inline"><input type="hidden" name="section" value="era_move" /><input type="hidden" name="id" value={e.id} /><input type="hidden" name="step" value="-1" /><button type="submit" class="flag" disabled={i === 0} title={t('往前移')} aria-label={t('往前移')}>↑</button></form>
+              <form method="post" class="inline"><input type="hidden" name="section" value="era_move" /><input type="hidden" name="id" value={e.id} /><input type="hidden" name="step" value="1" /><button type="submit" class="flag" disabled={i === eras.length - 1} title={t('往后移')} aria-label={t('往后移')}>↓</button></form>
+              <button type="button" class="flag" data-edit-row>{t('编辑')}</button>
+            </span>
+          </div>
+          <form method="post" class="row-body" hidden>
+            <input type="hidden" name="section" value="era" />
+            <input type="hidden" name="id" value={e.id} />
+            <input type="hidden" name="anchor" value={`era-${e.id}`} />
+            <div class="fields">
+              <label>{t('名称（原文）')}<input type="text" name="name" value={e.name} required maxlength="80" /></label>
+              <label>{t('年份')}<input type="text" name="years" value={e.years ?? ''} placeholder={t('如 2014 — 或 2001–2013')} /></label>
+              {CONTENT_LANGS.map((l) => <label>{t('名称 · {lang}', { lang: LANG_LABEL[l] })}<input type="text" name={`name_${l}`} value={eraText(e.id, e.texts, 'name', l)} placeholder={e.name} /></label>)}
+              {CONTENT_LANGS.map((l) => <label class="wide">{t('介绍 · {lang}', { lang: LANG_LABEL[l] })}<textarea name={`description_${l}`} rows="4">{eraText(e.id, e.texts, 'description', l)}</textarea></label>)}
+            </div>
+            <div class="form-actions"><button class="primary" type="submit">{t('保存')}</button><button type="button" data-edit-row>{t('取消')}</button></div>
+          </form>
+        </div>
+      ))}
+    </div>
+    <p class="muted small">{t('新的名义在整理台建立（把顶层文件夹设为「名义」）。')}</p>
+  </section>
+
+  <!-- ============================== 站点信息 -->
+  <section data-tab-panel="about" hidden>
+    <form method="post" class="panel">
+      <input type="hidden" name="section" value="settings" />
+      <div class="panel-head"><h2>{t('官方账号与联系方式')}</h2></div>
+      <div class="fields">
+        <label class="wide">{t('官方账号（每行「名称 网址」，首页和关于页按这个顺序显示）')}<textarea name="accounts" rows="6" class="mono">{settings.accountsText}</textarea></label>
+        <label>{t('联系邮箱')}<input type="text" name="contact" value={settings.contact ?? ''} placeholder="contact@…" /></label>
+      </div>
+      <div class="form-actions"><button class="primary" type="submit">{t('保存')}</button></div>
+    </form>
+
+    <form method="post" class="panel" id="about-texts">
+      <input type="hidden" name="section" value="settings" />
+      <input type="hidden" name="anchor" value="about-texts" />
+      <div class="panel-head">
+        <h2>{t('关于页文字')}</h2>
+        <div class="pills" role="group" aria-label={t('语言')} data-lang-pick>
+          {CONTENT_LANGS.map((l, i) => <button type="button" data-lang={l} aria-pressed={i === 0 ? 'true' : 'false'}>{LANG_LABEL[l]}</button>)}
+        </div>
+      </div>
+      {CONTENT_LANGS.map((l, i) => (
+        <div class="fields" data-lang-fields={l} hidden={i > 0}>
+          {ABOUT_KEYS.map((k) => <label class="wide">{t(ABOUT_LABELS[k])}<textarea name={`about_${k}_${l}`} rows="2">{settings.about[l][k]}</textarea></label>)}
+        </div>
+      ))}
+      <div class="form-actions"><button class="primary" type="submit">{t('保存')}</button><span class="muted small">{t('清空一段即恢复默认文字。')}</span></div>
+    </form>
+
+    <div class="section-title" id="changelog"><h2>{t('更新记录')}</h2><button type="button" class="primary" data-open="log-new">{t('＋ 新增')}</button></div>
+    <div class="rows">
+      <form method="post" class="row-body" id="log-new" hidden>
+        <input type="hidden" name="section" value="log" />
+        <input type="hidden" name="anchor" value="changelog" />
+        <div class="fields">
+          <label>{t('日期')}<input type="text" name="date" value={today} required pattern="\d{4}-\d{2}-\d{2}" /></label>
+          <label class="wide">{t('内容 · {lang}', { lang: LANG_LABEL.zh })}<input type="text" name="body_zh" required /></label>
+          <label class="wide">{t('内容 · {lang}', { lang: LANG_LABEL.ja })}<input type="text" name="body_ja" /></label>
+          <label class="wide">{t('内容 · {lang}', { lang: LANG_LABEL.en })}<input type="text" name="body_en" /></label>
+        </div>
+        <div class="form-actions"><button class="primary" type="submit">{t('新增')}</button><button type="button" data-close="log-new">{t('取消')}</button></div>
+      </form>
+      {log.map((r) => (
+        <div class="row">
+          <div class="row-sum" data-toggle-row>
+            <span class="row-date">{r.date}</span>
+            <span class="row-main"><span class="row-sub">{r.body_zh}</span></span>
+            <span class="row-side">
+              {(!r.body_ja || !r.body_en) && <span class="chip unknown" title={t('缺少译文的语言显示中文')}>{t('缺译文')}</span>}
+              <button type="button" class="flag" data-edit-row>{t('编辑')}</button>
+            </span>
+          </div>
+          <form method="post" class="row-body" hidden>
+            <input type="hidden" name="section" value="log" />
+            <input type="hidden" name="id" value={r.id} />
+            <input type="hidden" name="anchor" value="changelog" />
+            <div class="fields">
+              <label>{t('日期')}<input type="text" name="date" value={r.date} required pattern="\d{4}-\d{2}-\d{2}" /></label>
+              <label class="wide">{t('内容 · {lang}', { lang: LANG_LABEL.zh })}<input type="text" name="body_zh" value={r.body_zh} required /></label>
+              <label class="wide">{t('内容 · {lang}', { lang: LANG_LABEL.ja })}<input type="text" name="body_ja" value={r.body_ja ?? ''} /></label>
+              <label class="wide">{t('内容 · {lang}', { lang: LANG_LABEL.en })}<input type="text" name="body_en" value={r.body_en ?? ''} /></label>
+            </div>
+            <div class="form-actions">
+              <button class="primary" type="submit">{t('保存')}</button><button type="button" data-edit-row>{t('取消')}</button>
+              <span class="grow"></span>
+              <button type="submit" class="danger" form={`log-del-${r.id}`}>{t('删除')}</button>
+            </div>
+          </form>
+          <form method="post" id={`log-del-${r.id}`} hidden data-confirm={t('删除这条更新记录？')}><input type="hidden" name="section" value="log_delete" /><input type="hidden" name="id" value={r.id} /><input type="hidden" name="anchor" value="changelog" /></form>
+        </div>
+      ))}
+      {log.length === 0 && <p class="row-empty">{t('还没有更新记录。')}</p>}
+    </div>
+  </section>
 </Admin>
 
 <style>
-  .item { margin: 10px 0; padding: 0; }
-  .item > summary { padding: 12px 16px; cursor: pointer; }
-  .item[open] > summary { border-bottom: 1px solid var(--line); }
-  .excerpt { font-weight: 400; }
-  .tag { font-size: 12px; color: var(--muted); }
-  .tag.on { color: var(--accent); }
-  .content-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 16px; padding: 16px; }
-  .content-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-  .content-form label.wide { grid-column: 1 / -1; }
-  .content-form label.check { display: flex; align-items: center; gap: 6px; color: var(--ink); }
-  .content-form input[type='text'], .content-form input[type='url'], .content-form select, .content-form textarea { width: 100%; font: inherit; color: var(--ink); }
-  .content-form textarea { resize: vertical; }
-  .actions { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; margin: 0; }
-  h3 { margin-top: 22px; }
+  .tl-note { margin: -4px 0 16px; }
+  .tl-year { margin-bottom: 18px; }
+  .tl-year-h { font-size: 15px; margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+  .tl-new { margin-bottom: 18px; }
+  .form-title { font-size: 15px; margin: 0 0 12px; }
+  .tl-row .row-sum, .rows .row > .row-sum { cursor: pointer; }
+  .tl-row .row-date { min-width: 3.5em; }
+  .row-main.is-hidden .row-title { text-decoration: line-through; color: var(--muted); }
+  .chip.k-release { background: var(--plan-soft); color: var(--plan); }
+  .chip.k-event { background: var(--warn-soft); color: var(--warn); }
+  .chip.k-era { background: var(--ask-soft); color: var(--ask); }
+  .chip.k-game { background: var(--edition-soft); color: var(--edition-text); }
+  .rows .row-body form + form { margin-top: 0; }
+  .archive-search input { width: 260px; }
+  .archive-table td.pick, .archive-table th.pick { width: 32px; }
+  .archive-table .a-name { word-break: break-all; }
+  .archive-bar { margin: 0 0 8px; }
+  .ok-text { color: var(--ok); }
+  .rows > .row-body + .row, .rows > form.row-body:not([hidden]) { border-bottom: 1px solid var(--line-soft); }
 </style>
+
+<script>
+  import { initTabs } from '../../scripts/tabs';
+  initTabs();
+
+  // 「＋ 新建…」 opens its form (and moves to it); 「取消」 closes it.
+  for (const b of document.querySelectorAll<HTMLElement>('[data-open]')) {
+    b.addEventListener('click', () => {
+      const el = document.getElementById(b.dataset.open!);
+      if (!el) return;
+      el.hidden = false;
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      el.querySelector<HTMLElement>('input:not([type="hidden"]), textarea')?.focus({ preventScroll: true });
+    });
+  }
+  for (const b of document.querySelectorAll<HTMLElement>('[data-close]')) {
+    b.addEventListener('click', () => {
+      const el = document.getElementById(b.dataset.close!);
+      if (el) el.hidden = true;
+    });
+  }
+
+  // A row's 编辑 (or a click on the row) opens its editor under it.
+  document.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement;
+    if (el.closest('form.inline, a, input, select, textarea, .row-body')) {
+      if (!el.closest('[data-edit-row]')) return;
+    }
+    const toggle = el.closest('[data-edit-row], [data-toggle-row]');
+    if (!toggle) return;
+    const row = toggle.closest('.row');
+    const body = row?.querySelector<HTMLElement>(':scope > .row-body');
+    if (!body) return;
+    body.hidden = !body.hidden;
+    if (!body.hidden) body.querySelector<HTMLElement>('input:not([type="hidden"]), textarea')?.focus({ preventScroll: true });
+  });
+
+  // Deleting asks first.
+  for (const f of document.querySelectorAll<HTMLFormElement>('form[data-confirm]')) {
+    f.addEventListener('submit', (e) => {
+      if (!confirm(f.dataset.confirm!)) e.preventDefault();
+    });
+  }
+
+  // 年表: narrowed by kind, 重点, 已隐藏 and a search, in the page.
+  const filters = [...document.querySelectorAll<HTMLButtonElement>('[data-tl-filter]')];
+  const search = document.querySelector<HTMLInputElement>('[data-tl-search]');
+  let filter = 'all';
+  const apply = () => {
+    const words = (search?.value ?? '').trim().toLowerCase();
+    let shown = 0;
+    for (const year of document.querySelectorAll<HTMLElement>('.tl-year')) {
+      let any = false;
+      for (const row of year.querySelectorAll<HTMLElement>('.tl-row')) {
+        const d = row.dataset;
+        const ok = (filter === 'all' || (filter === 'featured' ? !!d.featured : filter === 'hidden' ? !!d.hidden : `kind:${d.kind}` === filter))
+          && (!words || (d.title ?? '').includes(words));
+        row.hidden = !ok;
+        if (ok) any = true;
+        if (ok) shown += 1;
+      }
+      year.hidden = !any;
+    }
+    const none = document.querySelector<HTMLElement>('[data-tl-none]');
+    if (none) none.hidden = shown > 0;
+  };
+  for (const b of filters) {
+    b.addEventListener('click', () => {
+      filter = b.dataset.tlFilter!;
+      for (const x of filters) x.setAttribute('aria-pressed', String(x === b));
+      apply();
+    });
+  }
+  search?.addEventListener('input', apply);
+
+  // 资料库: tick files, then move them to a category at once.
+  const archiveForm = document.querySelector<HTMLFormElement>('[data-archive-form]');
+  if (archiveForm) {
+    const picks = () => [...archiveForm.querySelectorAll<HTMLInputElement>('[data-archive-pick]')];
+    const bar = archiveForm.querySelector<HTMLElement>('[data-archive-bar]')!;
+    const all = archiveForm.querySelector<HTMLInputElement>('[data-archive-all]');
+    const sync = () => {
+      const n = picks().filter((p) => p.checked).length;
+      bar.hidden = n === 0;
+      bar.querySelector('[data-count]')!.textContent = String(n);
+      if (all) all.checked = n > 0 && n === picks().length;
+    };
+    archiveForm.addEventListener('change', (e) => {
+      if (e.target === all) for (const p of picks()) p.checked = all!.checked;
+      sync();
+    });
+    archiveForm.querySelector('[data-archive-clear]')?.addEventListener('click', () => {
+      for (const p of picks()) p.checked = false;
+      sync();
+    });
+  }
+
+  // 关于页文字: one language at a time.
+  const langs = [...document.querySelectorAll<HTMLButtonElement>('[data-lang-pick] [data-lang]')];
+  for (const b of langs) {
+    b.addEventListener('click', () => {
+      for (const x of langs) x.setAttribute('aria-pressed', String(x === b));
+      for (const f of document.querySelectorAll<HTMLElement>('[data-lang-fields]')) f.hidden = f.dataset.langFields !== b.dataset.lang;
+    });
+  }
+</script>

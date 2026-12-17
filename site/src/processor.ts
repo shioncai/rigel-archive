@@ -9,7 +9,9 @@
 import { handle } from '@astrojs/cloudflare/handler';
 import { Container, getContainer } from '@cloudflare/containers';
 
-export const PROCESSOR_NAME = 'main';
+import { backupSettings, PROCESSOR_NAME } from './lib/backup-settings';
+
+export { backupSettings, PROCESSOR_NAME };
 const BUSY_LIMIT_MS = 6 * 3600_000; // a job that has shown no progress for this long is taken as stuck
 
 /** Outbound handler: the container's calls to http://site.internal/admin/api/worker/*. */
@@ -49,18 +51,6 @@ export interface ProcessorStatus {
   backup_requested?: boolean;
   last_backup?: Record<string, string | number | boolean | null> | null;
   error?: string;
-}
-
-/** Backup settings for the container, when all of them are set (Worker secrets). */
-export function backupSettings(env: Env): Record<string, string> | null {
-  const values = {
-    B2_KEY_ID: env.B2_KEY_ID,
-    B2_APP_KEY: env.B2_APP_KEY,
-    B2_BUCKET: env.B2_BUCKET,
-    BACKUP_CRYPT_PASSWORD: env.BACKUP_CRYPT_PASSWORD,
-    BACKUP_CRYPT_SALT: env.BACKUP_CRYPT_SALT,
-  };
-  return Object.values(values).every((v) => typeof v === 'string' && v !== '') ? (values as Record<string, string>) : null;
 }
 
 export class Processor extends Container<Env> {

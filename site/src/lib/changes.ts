@@ -19,6 +19,7 @@ export const FILE_COLUMNS = [
   'blob_key', 'kind', 'format', 'pcm_md5', 'rights', 'state', 'release_id', 'slot', 'track_id', 'role', 'dup_of',
   'suggest', 'download_name', 'note', 'uploaded_by', 'created_at', 'updated_at', 'checked_at', 'source_seen',
   'replaces', 'folder_id', 'edition_id', 'sealed', 'sealed_in', 'pub_visible', 'pub_play', 'pub_clip', 'pub_quality', 'pub_download',
+  'archive',
 ] as const;
 
 export const ENTITIES = {
@@ -41,7 +42,7 @@ export const ENTITIES = {
     key: ['id'],
     fields: [
       'release_id', 'slot', 'track_id', 'role', 'rights', 'state', 'dup_of', 'download_name', 'note', 'folder_id',
-      'edition_id', 'sealed', 'sealed_in', 'pub_visible', 'pub_play', 'pub_clip', 'pub_quality', 'pub_download',
+      'edition_id', 'sealed', 'sealed_in', 'pub_visible', 'pub_play', 'pub_clip', 'pub_quality', 'pub_download', 'archive',
     ],
     columns: FILE_COLUMNS,
     touch: true,
@@ -122,6 +123,19 @@ export const ENTITIES = {
     fields: ['auto_key', 'date', 'kind', 'title', 'detail', 'link', 'featured', 'hidden'],
     columns: ['id', 'auto_key', 'date', 'kind', 'title', 'detail', 'link', 'featured', 'hidden', 'created_at'],
   },
+  // 关于页 and site links (migration 0022)
+  changelog: {
+    table: 'changelog',
+    key: ['id'],
+    fields: ['date', 'body_zh', 'body_ja', 'body_en'],
+    columns: ['id', 'date', 'body_zh', 'body_ja', 'body_en', 'created_at'],
+  },
+  site_setting: {
+    table: 'site_settings',
+    key: ['key'],
+    fields: ['value'],
+    columns: ['key', 'value', 'updated_at'],
+  },
   admin: {
     table: 'admins',
     key: ['email'],
@@ -150,6 +164,8 @@ export const ENTITY_LABELS: Record<EntityName, string> = {
   post: N_('近况帖子'),
   notice: N_('置顶公告'),
   timeline_entry: N_('年表条目'),
+  changelog: N_('更新记录'),
+  site_setting: N_('站点设置'),
 };
 
 /** A files column read from a JSON row; NOT NULL columns without a value get their default (rows

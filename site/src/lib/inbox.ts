@@ -1,5 +1,5 @@
 import { ChangeSet } from './changes';
-import { RIGHTS, RIGHTS_LABELS, isOneOf } from './constants';
+import { ARCHIVE_CHOICE_LABELS, ARCHIVE_CHOICES, RIGHTS, RIGHTS_LABELS, isOneOf } from './constants';
 import { db, parseSuggestion, type Suggestion } from './db';
 import { deleteFiles, planDelete, type DeletePlan } from './deletion';
 import { newId } from './ids';
@@ -185,6 +185,7 @@ export type InboxAction =
   // keep: the folders below this original folder come along; bases: the same per file (original folders moved whole)
   | { action: 'move'; target: string; keep: string | null; newFolder: string | null; bases?: Map<string, string> }
   | { action: 'rights'; rights: string }
+  | { action: 'archive'; archive: string } // 资料库分类: '' = by the kind of file
   | { action: 'ignore' }
   | { action: 'reset' }
   | { action: 'dup' }
@@ -426,6 +427,13 @@ export async function applyInboxAction(actor: string, ids: string[], a: InboxAct
       cs.updateFiles(rows.map((r) => r.id), { rights: a.rights });
       break;
     }
+    case 'archive': {
+      if (a.archive !== '' && !(ARCHIVE_CHOICES as readonly string[]).includes(a.archive)) throw new UserError('未知的分类');
+      const rows = await visible('id, sealed_in');
+      cs = new ChangeSet(database, actor, summary('资料库：{n} 个文件改为「{category}」', { n: rows.length, category: ARCHIVE_CHOICE_LABELS[a.archive] }));
+      cs.updateFiles(rows.map((r) => r.id), { archive: a.archive || null });
+      break;
+    }
     case 'ignore': {
       const rows = await visible('id, sealed_in');
       cs = new ChangeSet(database, actor, summary('整理台：忽略 {n} 个文件', { n: rows.length }));
@@ -543,6 +551,8 @@ export function parseInboxAction(form: FormData): InboxAction {
     }
     case 'rights':
       return { action, rights: String(form.get('rights_value') ?? '') };
+    case 'archive':
+      return { action, archive: String(form.get('archive_value') ?? '') };
     default:
       throw new UserError('未知的操作');
   }

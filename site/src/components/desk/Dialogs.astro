@@ -3,6 +3,7 @@
 // several folders at once, a smart folder's conditions, renaming several files, the keyboard shortcuts, a
 // large preview and the first-visit guide. (A file's tags open in scripts/tag-dialog.ts.)
 import type { FormList } from '../../lib/forms';
+import { ARCHIVE_CHOICE_LABELS, ARCHIVE_CHOICES } from '../../lib/constants';
 import { N_ } from '../../lib/i18n';
 import type { TypeList } from '../../lib/types';
 
@@ -41,6 +42,22 @@ const keys: [string, string][] = [
     <div class="dlg-buttons">
       <button value="cancel">{t('取消')}</button>
       <button value="ok" class="primary" data-ok>{t('确定')}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-archive" class="dlg">
+  <form method="dialog">
+    <h3>{t('资料库分类')}</h3>
+    <p class="muted small" data-text></p>
+    <fieldset class="type-choice">
+      {['', ...ARCHIVE_CHOICES].map((c, i) => (
+        <label class="inline-check"><input type="radio" name="archive" value={c} checked={i === 0} /> {t(ARCHIVE_CHOICE_LABELS[c])}{c === '' && <small> · {t('按文件类型：网页、视频、MIDI、BMS')}</small>}</label>
+      ))}
+    </fieldset>
+    <div class="dlg-buttons">
+      <button value="cancel">{t('取消')}</button>
+      <button value="ok" class="primary">{t('设定')}</button>
     </div>
   </form>
 </dialog>

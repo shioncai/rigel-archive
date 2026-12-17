@@ -1,4 +1,6 @@
 ---
+// 作品: every work, by 名义 and newest first, narrowed by 名义 and form (in the address) and by state and a search
+// (in the page). Each row shows its cover, its editions as chips (coloured by how complete they are) and its files.
 import Admin from '../../../layouts/Admin.astro';
 import { editionCovers } from '../../../lib/covers';
 import { db, type ReleaseRow } from '../../../lib/db';
@@ -29,65 +31,85 @@ const stmt = db().prepare(
    WHERE (?1 = '' OR r.era_id = ?1) AND (?2 = '' OR r.form = ?2)
    ORDER BY e.sort, r.release_date DESC NULLS LAST, r.catalog_no, r.title`,
 );
-const [{ results }, types, counts] = await Promise.all([
+const [{ results }, types, counts, eraCounts, missing] = await Promise.all([
   stmt.bind(era, form).all<Row>(),
   loadTypes(),
   db().prepare('SELECT form, count(*) AS n FROM releases WHERE ?1 = \'\' OR era_id = ?1 GROUP BY form').bind(era).all<{ form: string | null; n: number }>(),
+  db().prepare('SELECT era_id, count(*) AS n FROM releases GROUP BY era_id').all<{ era_id: string; n: number }>(),
+  db().prepare("SELECT count(*) AS n FROM editions WHERE status IN ('missing', 'partial', 'unknown')").first<{ n: number }>(),
 ]);
 const formCount = new Map(counts.results.map((c) => [c.form ?? '', c.n]));
+const eraCount = new Map(eraCounts.results.map((c) => [c.era_id, c.n]));
+const total = eraCounts.results.reduce((n, c) => n + c.n, 0);
 // A release's picture: the first cover of its first collected edition (in the types' order).
 const firstCollected = new Map(results.map((r) => [r.id, sortEditions(JSON.parse(r.editions ?? '[]') as Ed[], types).find((e) => e.status === 'collected' || e.status === 'partial')?.id]));
 const covers = await editionCovers([...firstCollected.values()].filter((x): x is string => !!x), { size: 240 });
+const drafts = results.filter((r) => r.state === 'draft').length;
 ---
 
 <Admin title={t('作品')}>
-  <div class="filters">
-    <a class:list={['button', { primary: !era }]} href={withParams(url, { era: null })}>{t('全部')}</a>
-    {eras.map((e) => <a class:list={['button', { primary: era === e.id }]} href={withParams(url, { era: e.id })}>{e.name}</a>)}
-    <form method="get" class="inline form-filter">
+  <Fragment slot="actions">
+    <details class="more-menu">
+      <summary class="button" aria-label={t('更多操作')} title={t('更多操作')}>⋯</summary>
+      <div class="more-list">
+        <a href="/admin/types">{t('作品形式与版本类型')}</a>
+        <a href="/admin/missing">{t('缺档看板')}{missing?.n ? ` · ${missing.n}` : ''}</a>
+        <a href="/admin/songs">{t('乐曲')}</a>
+      </div>
+    </details>
+    <a class="button primary" href="/admin/releases/new">{t('＋ 新建作品')}</a>
+  </Fragment>
+
+  <div class="toolbar">
+    <nav class="pills" aria-label={t('名义')}>
+      <a href={withParams(url, { era: null })} aria-current={!era ? 'true' : undefined}>{t('全部')} <span class="n">{total}</span></a>
+      {eras.map((e) => <a href={withParams(url, { era: e.id })} aria-current={era === e.id ? 'true' : undefined}>{e.name} <span class="n">{eraCount.get(e.id) ?? 0}</span></a>)}
+    </nav>
+    <span class="grow"></span>
+    <form method="get" class="inline">
       {era && <input type="hidden" name="era" value={era} />}
-      <label>{t('形式')}
-        <select name="form" onchange="this.form.submit()">
-          <option value="">{t('全部形式')}</option>
-          {forms.list.map((f) => <option value={f.id} selected={f.id === form}>{forms.label(f.id, t)}（{formCount.get(f.id) ?? 0}）</option>)}
-        </select>
-      </label>
+      <select name="form" onchange="this.form.submit()" aria-label={t('形式')}>
+        <option value="">{t('全部形式')}</option>
+        {forms.list.map((f) => <option value={f.id} selected={f.id === form}>{forms.label(f.id, t)}（{formCount.get(f.id) ?? 0}）</option>)}
+      </select>
       <noscript><button type="submit">{t('筛选')}</button></noscript>
     </form>
-    <a class="button" href="/admin/types" style="margin-left:auto">{t('形式与版本类型')}</a>
-    <a class="button primary" href="/admin/releases/new">{t('新建作品')}</a>
+  </div>
+  <div class="toolbar">
+    <div class="pills" role="group" aria-label={t('发布状态')} data-state-filter>
+      <button type="button" data-state="" aria-pressed="true">{t('全部')} <span class="n">{results.length}</span></button>
+      <button type="button" data-state="published" aria-pressed="false">{t('已发布')} <span class="n">{results.length - drafts}</span></button>
+      <button type="button" data-state="draft" aria-pressed="false">{t('草稿')} <span class="n">{drafts}</span></button>
+    </div>
+    <input type="search" placeholder={t('搜索标题、编号、系列')} aria-label={t('搜索标题、编号、系列')} data-work-search />
   </div>
 
-  <table class="grid">
-    <thead>
-      <tr>
-        <th></th>
-        <th>{t('编号')}</th>
-        <th>{t('作品')}</th>
-        <th>{t('发行')}</th>
-        <th>{t('形式')}</th>
-        <th>{t('版本')}</th>
-        <th class="num">{t('文件')}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        results.map((r) => {
+  <div class="table-card">
+    <table class="grid works-table">
+      <thead>
+        <tr>
+          <th></th>
+          <th>{t('作品')}</th>
+          <th>{t('发行')}</th>
+          <th>{t('形式')}</th>
+          <th>{t('版本')}</th>
+          <th class="num">{t('文件')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {results.map((r) => {
           const editions = sortEditions(JSON.parse(r.editions ?? '[]') as Ed[], types);
+          const c = covers.get(firstCollected.get(r.id) ?? '')?.[0];
           return (
-            <tr>
-              <td class="rel-cover">{(() => {
-                const c = covers.get(firstCollected.get(r.id) ?? '')?.[0];
-                return c ? <img src={c.src} alt="" loading="lazy" /> : <span class="ed-nocover"></span>;
-              })()}</td>
-              <td class="mono">{r.catalog_no ?? '—'}</td>
-              <td>
+            <tr data-state={r.state} data-text={[r.title, r.catalog_no, r.series].filter(Boolean).join(' ').toLowerCase()}>
+              <td class="rel-cover">{c ? <img src={c.src} alt="" loading="lazy" /> : <span class="ed-nocover"></span>}</td>
+              <td class="w-title">
                 <a href={`/admin/releases/${r.id}`}>{r.title}</a>
                 {r.state === 'draft' && <span class="chip">{t('草稿')}</span>}
-                {r.series && <div class="muted">{r.series}</div>}
+                <div class="muted small">{[r.catalog_no, r.series].filter(Boolean).join(' · ')}</div>
               </td>
-              <td class="mono">{r.release_date ?? '—'}</td>
-              <td><a href={withParams(url, { form: r.form })}>{forms.label(r.form, t)}</a></td>
+              <td class="mono w-date">{r.release_date ?? '—'}</td>
+              <td class="w-form"><a class="muted" href={withParams(url, { form: r.form })}>{forms.label(r.form, t)}</a></td>
               <td>
                 <div class="slots">
                   {editions.map((e) => (
@@ -96,11 +118,51 @@ const covers = await editionCovers([...firstCollected.values()].filter((x): x is
                   {editions.length === 0 && <span class="muted">—</span>}
                 </div>
               </td>
-              <td class="num"><a href={`/admin/inbox?loc=rel:${r.id}&sub=1`}>{r.files}</a></td>
+              <td class="num"><a class="muted" href={`/admin/inbox?loc=rel:${r.id}&sub=1`}>{r.files}</a></td>
             </tr>
           );
-        })
-      }
-    </tbody>
-  </table>
+        })}
+      </tbody>
+    </table>
+    <p class="muted works-none" data-works-none hidden>{t('没有符合条件的作品。')}</p>
+  </div>
 </Admin>
+
+<style>
+  .table-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--card-shadow); }
+  .works-table td { vertical-align: middle; }
+  .works-table .w-title { min-width: 220px; }
+  .works-table .w-title > a { font-weight: 600; color: var(--text); }
+  .works-table .w-title > a:hover { color: var(--accent); }
+  .works-table .w-title .chip { margin-left: 6px; }
+  .works-table .w-date, .works-table .w-form { white-space: nowrap; }
+  .works-table .slots { max-width: 520px; }
+  .works-none { padding: 24px; text-align: center; margin: 0; }
+</style>
+
+<script>
+  // 已发布 / 草稿 and the search narrow the list in the page.
+  const rows = [...document.querySelectorAll<HTMLTableRowElement>('.works-table tbody tr')];
+  const search = document.querySelector<HTMLInputElement>('[data-work-search]');
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-state-filter] [data-state]')];
+  let state = '';
+  const apply = () => {
+    const words = (search?.value ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const r of rows) {
+      const ok = (!state || r.dataset.state === state) && words.every((w) => (r.dataset.text ?? '').includes(w));
+      r.hidden = !ok;
+      if (ok) shown += 1;
+    }
+    const none = document.querySelector<HTMLElement>('[data-works-none]');
+    if (none) none.hidden = shown > 0;
+  };
+  for (const b of buttons) {
+    b.addEventListener('click', () => {
+      state = b.dataset.state ?? '';
+      for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
+      apply();
+    });
+  }
+  search?.addEventListener('input', apply);
+</script>

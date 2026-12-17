@@ -69,7 +69,7 @@ export interface TimelineEntry {
   work: Work | null;
 }
 
-interface EntryRow {
+export interface EntryRow {
   id: string; auto_key: string | null; date: string | null; kind: TimelineKind | null; title: string | null; detail: string | null;
   link: string | null; featured: number | null; hidden: number;
 }
@@ -77,8 +77,19 @@ interface EntryRow {
 /** A work's release counts as 重点 by itself when it is an album with one of the circle's catalogue numbers. */
 const featuredWork = (w: Work) => w.formId === 'album' && /^RTCD/i.test(w.catalog ?? '');
 
-/** Every entry of the 年表, newest first: the works' releases, the events they name, and the organizers' own entries. */
-export async function publicTimeline(database: D1Database, ctx: Context, works: Work[]): Promise<TimelineEntry[]> {
+/** An entry as the admin's 年表 lists it: hidden ones too, with what it would be by itself and the row that changes it. */
+export interface TimelineItem extends TimelineEntry {
+  hidden: boolean;
+  /** The automatic entry before the organizers' change (null for an entry of their own). */
+  auto: TimelineEntry | null;
+  /** The organizers' row: an entry of their own, or their change to an automatic one. */
+  row: EntryRow | null;
+  /** The works that name an event (its 「首发活动」). */
+  works: Work[];
+}
+
+/** Every entry of the 年表, hidden ones included, newest first. */
+export async function timelineItems(database: D1Database, ctx: Context, works: Work[]): Promise<TimelineItem[]> {
   const { t, lang } = ctx;
   const pages = pagesFor(lang);
   const { results: rows } = await database.prepare('SELECT * FROM timeline_entries').all<EntryRow>();
@@ -86,19 +97,22 @@ export async function publicTimeline(database: D1Database, ctx: Context, works: 
   const text = (r: EntryRow, field: 'title' | 'detail') => texts.get(`${r.id}/${field}/${lang}`) ?? r[field];
   const changes = new Map(rows.filter((r) => r.auto_key).map((r) => [r.auto_key!, r]));
 
-  const auto: TimelineEntry[] = [];
+  const auto: { entry: TimelineEntry; works: Work[] }[] = [];
   for (const w of works) {
     if (!w.date) continue;
     auto.push({
-      key: `release:${w.id}`,
-      date: w.date,
-      kind: 'release',
-      title: w.title,
-      detail: [w.form, w.catalog, w.tracks ? t('{n} 首', { n: w.tracks }) : null].filter(Boolean).join(' · '),
-      href: pages.work(w.id),
-      external: false,
-      featured: featuredWork(w),
-      work: w,
+      entry: {
+        key: `release:${w.id}`,
+        date: w.date,
+        kind: 'release',
+        title: w.title,
+        detail: [w.form, w.catalog, w.tracks ? t('{n} 首', { n: w.tracks }) : null].filter(Boolean).join(' · '),
+        href: pages.work(w.id),
+        external: false,
+        featured: featuredWork(w),
+        work: w,
+      },
+      works: [w],
     });
   }
   // An event the works name: where they were first sold, on the day the first of them came out.
@@ -107,34 +121,42 @@ export async function publicTimeline(database: D1Database, ctx: Context, works: 
   for (const [name, list] of events) {
     const sorted = [...list].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
     auto.push({
-      key: `event:${name}`,
-      date: sorted[0].date!,
-      kind: 'event',
-      title: name,
-      detail: t('首发：{works}', { works: sorted.map((w) => w.title).join(t('、')) }),
-      href: null,
-      external: false,
-      featured: false,
-      work: null,
+      entry: {
+        key: `event:${name}`,
+        date: sorted[0].date!,
+        kind: 'event',
+        title: name,
+        detail: t('首发：{works}', { works: sorted.map((w) => w.title).join(t('、')) }),
+        href: null,
+        external: false,
+        featured: false,
+        work: null,
+      },
+      works: sorted,
     });
   }
 
-  const out: TimelineEntry[] = [];
-  for (const e of auto) {
+  const out: TimelineItem[] = [];
+  for (const { entry: e, works: named } of auto) {
     const c = changes.get(e.key);
-    if (c?.hidden) continue;
-    out.push(c ? {
-      ...e,
-      date: c.date || e.date,
-      title: text(c, 'title') || e.title,
-      detail: text(c, 'detail') ?? e.detail,
-      href: c.link || e.href,
-      external: !!c.link,
-      featured: c.featured === null ? e.featured : !!c.featured,
-    } : e);
+    out.push({
+      ...(c ? {
+        ...e,
+        date: c.date || e.date,
+        title: text(c, 'title') || e.title,
+        detail: text(c, 'detail') ?? e.detail,
+        href: c.link || e.href,
+        external: !!c.link,
+        featured: c.featured === null ? e.featured : !!c.featured,
+      } : e),
+      hidden: !!c?.hidden,
+      auto: e,
+      row: c ?? null,
+      works: named,
+    });
   }
   for (const r of rows) {
-    if (r.auto_key || r.hidden || !r.date || !r.title) continue;
+    if (r.auto_key || !r.date || !r.title) continue;
     out.push({
       key: r.id,
       date: r.date,
@@ -145,9 +167,18 @@ export async function publicTimeline(database: D1Database, ctx: Context, works: 
       external: !!r.link,
       featured: !!r.featured,
       work: null,
+      hidden: !!r.hidden,
+      auto: null,
+      row: r,
+      works: [],
     });
   }
   // Newest first; on one day an event before the works it saw first sold, then the works by catalogue.
   const order: Record<TimelineKind, number> = { era: 0, event: 1, game: 2, release: 3, other: 4 };
   return out.sort((a, b) => b.date.localeCompare(a.date) || order[a.kind] - order[b.kind] || (a.work?.catalog ?? '~').localeCompare(b.work?.catalog ?? '~'));
+}
+
+/** Every entry of the 年表 the public site shows, newest first: the works' releases, the events they name, and the organizers' own entries. */
+export async function publicTimeline(database: D1Database, ctx: Context, works: Work[]): Promise<TimelineEntry[]> {
+  return (await timelineItems(database, ctx, works)).filter((e) => !e.hidden);
 }
