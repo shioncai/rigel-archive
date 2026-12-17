@@ -1,5 +1,5 @@
 ---
-// 搜索 (设计文档「公开站方案 · 2026-12 改版」): songs, recordings, works and the 资料库's files, by their titles in any
+// 搜索 (设计文档「公开站方案 · 页面与网址」): songs, recordings, works and the 资料库's files, by their titles in any
 // language, case and accents aside (lib/public/search.ts); matches marked. ?type= shows one kind of result.
 import Site from '../../layouts/Site.astro';
 import Cover from '../../components/site/Cover.astro';
@@ -137,10 +137,8 @@ const kindName = (k: string) => (k in ARCHIVE_LABELS ? t(ARCHIVE_LABELS[k as Arc
   .big-search label:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
   .big-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 26px; font-weight: 600; }
   .big-search input::-webkit-search-cancel-button { display: none; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+  .chips { margin-top: 26px; }
   .results { padding-top: 28px; display: grid; gap: 48px; }
-  .sec-title.small { font-size: 36px; margin-right: auto; }
-  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
   .head-line .mono { font-size: 12px; }
   mark { background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
   .song-hits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; margin-top: 18px; }

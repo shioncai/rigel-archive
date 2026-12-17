@@ -352,7 +352,7 @@ export async function loadReleaseView(
     const n = trackCounts.get(e.id) ?? files.filter((f) => f.edition_id === e.id && f.kind === 'audio' && f.role !== EXTRA_AUDIO).length;
     const pics = files.filter((f) => f.edition_id === e.id && f.kind === 'image').length;
     const lead = leadVideos(e.id);
-    const what = n ? t('{n} 曲', { n }) : lead.length ? t('{n} 个视频', { n: lead.length }) : pics ? t('{n} 张', { n: pics }) : null;
+    const what = n ? t('{n} 首', { n }) : lead.length ? t('{n} 个视频', { n: lead.length }) : pics ? t('{n} 张', { n: pics }) : null;
     return [e.catalog_no ?? release.catalog_no, e.release_date, what, lead.length && seconds(lead) ? clock(seconds(lead)) : null].filter(Boolean).join(' · ');
   };
   const years = [...new Set(shown.map((e) => (e.release_date ?? release.release_date ?? '').slice(0, 4)).filter(Boolean))].sort();
@@ -525,7 +525,7 @@ export async function loadReleaseView(
     status: chosen.status,
     albumTitle: common('album') ?? chosen.album_title ?? release.title,
     subline: [chosen.catalog_no ?? release.catalog_no, chosen.release_date ?? release.release_date,
-      withTracks ? t('{n} 曲', { n: raws.length }) : lead.length > 1 ? t('{n} 个视频', { n: lead.length }) : null,
+      withTracks ? t('{n} 首', { n: raws.length }) : lead.length > 1 ? t('{n} 个视频', { n: lead.length }) : null,
       total ? clock(total) : null, specs.join(' / ') || null].filter(Boolean).join(' · '),
     credits,
     description: description && chosen.is_default ? description : null,

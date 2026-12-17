@@ -1,4 +1,4 @@
-/* The public site (layouts/Site.astro), style 「夜色」 (设计文档「公开站方案 · 2026-12 改版」, design canvas
+/* The public site (layouts/Site.astro), style 「夜色」 (设计文档「公开站方案 · 外观」, design canvas
    「最终版 · 完整页面」). Three palettes a visitor may choose, kept in localStorage rigel.site.theme:
      夜蓝 (default, dark)   html without data-theme
      墨黑 (dark)            html[data-theme='ink']
@@ -81,6 +81,8 @@
 :root:lang(ja) { --cjk: 'Noto Serif JP', 'Noto Serif SC', serif; }
 
 * { box-sizing: border-box; }
+/* Whatever a page hides stays hidden, whatever display its class gives it. */
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 16px; }
 body {
   margin: 0;
@@ -97,13 +99,11 @@ img { max-width: 100%; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--accent) 34%, transparent); }
-.sr-only, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .serif { font-family: 'Cormorant Garamond', var(--cjk); }
 .mono { font-family: var(--mono); }
 .muted { color: var(--muted); }
 .ink2 { color: var(--ink2); }
-.tabnum { font-variant-numeric: tabular-nums; }
-mark.hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
 
 /* ------------------------------------------------------------ building blocks (as on the design canvas) */
 .wrap { position: relative; max-width: 1240px; margin: 0 auto; padding: 0 32px; }
@@ -127,6 +127,8 @@ mark.hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color
 .fc .n { font-weight: 500; color: var(--muted); }
 .fc[aria-pressed='true'] .n, .fc[aria-current='true'] .n, .fc[aria-current='page'] .n { color: inherit; opacity: 0.72; }
 .fc.o { background: transparent; box-shadow: inset 0 0 0 1px var(--line2); }
+/* An outlined chip that is on looks like any chip that is on. */
+.fc.o:is([aria-pressed='true'], [aria-current='true'], [aria-current='page']) { background: var(--ink); box-shadow: none; }
 .kick { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.16em; color: var(--muted); }
 .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--fill2); color: var(--ink2); white-space: nowrap; }
 .tag.acc { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -141,6 +143,9 @@ mark.hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color
 .panel { border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .tl { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; }
 .tl th, .tl td { height: 56px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 15px; text-align: left; font-weight: inherit; }
+/* A long title breaks anywhere rather than push the table past a phone's screen, but its column keeps a few words' width. */
+.tl tbody th { overflow-wrap: anywhere; min-width: 8em; }
+.tl .time, .tl .num { white-space: nowrap; }
 .tl thead th { height: 40px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line2); }
 .tl tbody tr:last-child td, .tl tbody tr:last-child th { border-bottom: 0; }
 .tl tbody tr:hover td, .tl tbody tr:hover th { background: var(--fill); }
@@ -156,6 +161,26 @@ mark.hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color
 .more { font-size: 14px; font-weight: 700; }
 .more:hover { color: var(--accent); }
 .empty { color: var(--muted); padding: 24px 0; }
+.acc { color: var(--accent); }
+.quiet { text-decoration-color: transparent; }
+.quiet:hover { text-decoration-color: currentColor; }
+.scroll-x { overflow-x: auto; }
+/* A page's head: its title (crumbs above, a lead under) on the left, its buttons and filters on the right. */
+.pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+.pg-head .crumbs { margin-bottom: 14px; }
+.pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
+.tools, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.actions { margin-top: 26px; }
+.btn.tall { height: 52px; }
+.btn.round.tall { width: 52px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+/* A smaller section title; written with h2 so it outranks a page's own .small (smaller text). */
+h2.sec-title.small { font-size: 36px; margin-right: auto; }
+/* A sort menu (作品库, 乐曲索引): a select in a pill, sent on as soon as it changes (scripts/site.ts). */
+.sorter label { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 700; }
+.sorter select { border: 0; background: none; color: var(--ink); font: inherit; outline: none; height: 100%; cursor: pointer; }
+.sorter select option { background: var(--rs); color: var(--ink); }
 
 /* Covers: a picture or, without one, the title set in the serif on a soft square. */
 .cv { position: relative; display: block; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--fill); box-shadow: var(--sh3); }
@@ -167,7 +192,6 @@ mark.hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color
 /* 作品叠放: covers fanned out (several works) or stacked (one work's editions). */
 .fan { position: relative; }
 .fan > * { position: absolute; transition: transform 0.35s; }
-.stack-sheet { position: absolute; inset: 0; border-radius: 12px; background: color-mix(in srgb, var(--ink) 9%, var(--bg)); box-shadow: inset 0 0 0 1px var(--line2), var(--sh3); }
 
 /* The constellations (components/site/Sky.astro). */
 .sky-band { position: absolute; left: 50%; top: 0; width: 1440px; margin-left: -720px; pointer-events: none; opacity: var(--sky-op); }
@@ -216,6 +240,14 @@ tr.now > td, tr.now > th { background: var(--fill); }
 .tsub { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 [data-copy-link].done { color: var(--accent); }
 
+/* Pictures, text and videos opened over the page (scripts/lightbox.ts). */
+.lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
+.lightbox::backdrop { background: rgb(0 0 0 / 0.8); }
+.lightbox img, .lightbox video { max-width: 94vw; max-height: 90vh; display: block; }
+.lightbox video { background: #000; }
+.lightbox pre { background: var(--rs); color: var(--ink); padding: 16px; max-width: 90vw; max-height: 86vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; border-radius: 12px; font-size: 13px; }
+.lightbox pre a { color: var(--accent); text-decoration: underline; }
+
 /* ------------------------------------------------------------ header */
 .site-header { position: relative; z-index: 20; }
 .site-header .bar { max-width: 1240px; margin: 0 auto; padding: 18px 32px; display: flex; align-items: center; gap: 12px 24px; }
@@ -237,7 +269,6 @@ tr.now > td, tr.now > th { background: var(--fill); }
 .langs a[aria-current='true'] { color: var(--accent); }
 .theme { position: relative; }
 .theme-menu { position: absolute; right: 0; top: 46px; z-index: 40; min-width: 168px; padding: 6px; border-radius: 14px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); display: grid; gap: 2px; }
-.theme-menu[hidden] { display: none; }
 .theme-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: none; cursor: pointer; text-align: left; font-size: 14px; font-weight: 600; }
 .theme-menu button:hover { background: var(--fill); }
 .theme-menu .sw { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line2); flex: none; }
@@ -254,8 +285,6 @@ tr.now > td, tr.now > th { background: var(--fill); }
    sideways into them, whatever body says (body's overflow alone is not enough there). */
 html { overflow-x: clip; }
 .top > .wrap { z-index: 2; }
-.page-top { position: relative; padding: 40px 0 0; }
-.page-head { position: relative; display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 20px 32px; }
 
 /* ------------------------------------------------------------ footer */
 .site-footer { position: relative; overflow: hidden; border-top: 1px solid var(--line); margin-top: 96px; }
@@ -269,8 +298,6 @@ html { overflow-x: clip; }
 .site-footer nav .kick { letter-spacing: 0.14em; }
 .site-footer .themes { display: flex; gap: 8px; }
 
-/* While the player is showing, the page leaves room for it. */
-body.has-player .site-footer { padding-bottom: 96px; }
 
 @media (max-width: 1080px) {
   .search-box { width: 180px; }
@@ -279,13 +306,13 @@ body.has-player .site-footer { padding-bottom: 96px; }
 @media (max-width: 900px) {
   :root { --head-h: 68px; }
   .wrap { padding: 0 20px; }
+  .pg-head { padding-top: 16px; padding-bottom: 30px; } /* after .wrap, whose padding would take its bottom */
   .site-header .bar { padding: 14px 20px; gap: 8px; }
   .brand-name { font-size: 24px; }
   .brand-mark { width: 26px; height: 26px; }
   .site-nav, .search-box, .site-header .langs, .site-header .theme { display: none; }
   .menu-btn, .search-btn { display: inline-grid; }
   .mobile-menu { display: block; position: absolute; left: 12px; right: 12px; top: 64px; z-index: 40; padding: 10px; border-radius: 18px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); }
-  .mobile-menu[hidden] { display: none; }
   .mobile-menu nav { display: grid; gap: 2px; }
   .mobile-menu nav a { padding: 12px 14px; border-radius: 12px; font-weight: 700; font-size: 16px; }
   .mobile-menu nav a[aria-current='page'] { background: var(--fill2); }

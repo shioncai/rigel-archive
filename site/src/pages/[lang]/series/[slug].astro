@@ -1,6 +1,6 @@
 ---
-// 系列 (设计文档「公开站方案 · 2026-12 改版」): the albums of one story (a works' series), fanned out, then in the
-// order they came out, each playable; played from the first. Under Altair.
+// 系列 (设计文档「公开站方案 · 页面与网址」): the albums of one story (a works' series), fanned out, then in the
+// order they came out, each playable; played from the first. Under Aquila (Altair).
 import Site from '../../../layouts/Site.astro';
 import Fan from '../../../components/site/Fan.astro';
 import Icon from '../../../components/site/Icon.astro';
@@ -92,12 +92,9 @@ const cover = list.find((w) => w.cover)?.cover ?? null;
   .series-hero { padding-top: 40px; padding-bottom: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 56px; }
   .series-fan { flex: 0 1 510px; position: relative; height: 420px; min-width: 320px; }
   .series-text { flex: 1 1 460px; min-width: 0; }
-  .kick.acc { margin-top: 18px; color: var(--accent); font-size: 12px; letter-spacing: 0.16em; }
+  .kick.acc { margin-top: 18px; font-size: 12px; letter-spacing: 0.16em; }
   .series-text h1 { margin: 10px 0 0; font-size: 96px; font-weight: 600; line-height: 0.92; overflow-wrap: anywhere; }
   .series-text .lead { margin: 18px 0 0; max-width: 480px; font-size: 16px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-  .btn.tall { height: 52px; }
-  .sec-title.small { font-size: 36px; }
   .order { list-style: none; margin: 18px -18px 0; padding: 0; display: grid; gap: 4px; }
   .order li { position: relative; border-radius: 18px; }
   .o-link { display: grid; grid-template-columns: 72px 112px minmax(0, 1fr); align-items: center; gap: 24px; padding: 14px 92px 14px 18px; }
@@ -121,4 +118,5 @@ const cover = list.find((w) => w.cover)?.cover ?? null;
     .o-title { font-size: 22px; }
     .o-play { right: 10px; width: 44px; height: 44px; margin-top: -22px; }
   }
+  @media (max-width: 560px) { .series-fan :global(.fan) { transform: scale(0.6); } }
 </style>

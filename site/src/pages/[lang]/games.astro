@@ -1,5 +1,5 @@
 ---
-// 音游收录 (设计文档「公开站方案 · 2026-12 改版」): the music games that carry the circle's songs — each game with
+// 音游收录 (设计文档「公开站方案 · 页面与网址」): the music games that carry the circle's songs — each game with
 // its game versions (playable where this site has the game's audio), each linked to its song's page to compare
 // with the original. Under Sagitta.
 import Site from '../../layouts/Site.astro';
@@ -77,9 +77,6 @@ const anyAudio = games.some((g) => g.tracks.some((l) => l.sources));
 </Site>
 
 <style>
-  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
-  .pg-head .crumbs { margin-bottom: 14px; }
-  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
   .most { margin: 0 0 22px; padding: 16px 20px; border-radius: 14px; background: var(--fill); font-size: 14px; color: var(--ink2); }
   .most .kick { margin-right: 12px; }
   .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 16px; align-items: start; }
@@ -98,5 +95,4 @@ const anyAudio = games.some((g) => g.tracks.some((l) => l.sources));
   .g-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
   a.g-t:hover { text-decoration: underline; text-underline-offset: 3px; }
   .g-song { font-size: 12px; text-align: right; }
-  @media (max-width: 900px) { .pg-head { padding-top: 16px; } }
 </style>

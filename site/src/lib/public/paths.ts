@@ -1,4 +1,4 @@
-// Addresses of the public site's pages (设计文档「公开站方案 · 2026-12 改版」): every page exists once per
+// Addresses of the public site's pages (设计文档「公开站方案 · 页面与网址」): every page exists once per
 // language, /zh/…, /ja/…, /en/…; `/` sends visitors to theirs.
 
 import { isSiteLang, type SiteLang } from '../i18n';

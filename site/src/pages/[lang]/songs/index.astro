@@ -1,5 +1,5 @@
 ---
-// 乐曲索引 (设计文档「公开站方案 · 2026-12 改版」): every song with a public recording — how many recordings
+// 乐曲索引 (设计文档「公开站方案 · 页面与网址」): every song with a public recording — how many recordings
 // (re-recordings, arrangements, long versions, game versions are one song), when it first appeared and in which
 // work. Filters: several recordings, in a music game, with lyrics; sorted by recordings, date or title. The
 // filter box narrows the rows in the page; the first rows show, the rest behind 显示更多.
@@ -104,27 +104,19 @@ const SHOW = 60;
       </div>
     )}
     <p class="empty" data-narrow-empty hidden>{t('没有符合条件的乐曲。')}</p>
+    <noscript><style>#song-rows tr[hidden] { display: table-row !important; } .more-row, .narrow { display: none !important; }</style></noscript>
   </div>
 </Site>
 
 <style>
-  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
-  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
-  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .sorter label { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 700; }
-  .sorter select { border: 0; background: none; color: var(--ink); font: inherit; outline: none; height: 100%; cursor: pointer; }
-  .sorter select option { background: var(--rs); color: var(--ink); }
   .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .narrow { margin-left: auto; display: flex; align-items: center; gap: 8px; height: 40px; width: 280px; max-width: 100%; padding: 0 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line2); color: var(--muted); }
   .narrow input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 13px; }
-  .scroll-x { overflow-x: auto; margin-top: 22px; }
+  .scroll-x { margin-top: 22px; }
   .songs { width: 100%; min-width: 720px; }
   .c-song { width: 38%; } .c-rec { width: 20%; } .c-date { width: 13%; } .c-work { width: 23%; }
   .c-play { width: 6%; text-align: right; padding-right: 14px; }
   .songs tbody th { font-weight: 700; }
-  .quiet { text-decoration-color: transparent; }
-  .quiet:hover { text-decoration-color: currentColor; }
   .pill { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--ink2); background: var(--fill); white-space: nowrap; }
   .rec { display: flex; align-items: center; gap: 10px; }
   .rec .mono { width: 20px; font-size: 13px; }
@@ -134,11 +126,11 @@ const SHOW = 60;
   .c-play .ib { margin-left: auto; }
   .more-row { margin-top: 28px; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12px; }
   @media (max-width: 900px) {
-    .pg-head { padding-top: 16px; }
     .narrow { width: 100%; margin-left: 0; }
     .songs { min-width: 0; }
     .songs thead, .songs .c-date, .songs td:nth-child(3), .songs td:nth-child(4) { display: none; }
   }
+  @media (max-width: 420px) { .bars i:nth-child(n+7) { display: none; } } /* the number is beside them */
 </style>
 
 <script>

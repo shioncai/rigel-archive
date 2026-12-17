@@ -1,8 +1,8 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { json } from '../../lib/api';
+import { fail, json } from '../../lib/api';
 import { publicDb } from '../../lib/db';
-import { siteLangFromHeader, translator, type SiteLang } from '../../lib/i18n';
+import { apiLang, translator } from '../../lib/i18n';
 import { publicUrls } from '../../lib/public/media';
 import { OPEN_FILE, PUBLIC_EDITION, PUBLIC_RELEASE } from '../../lib/public/rules';
 import { trackInfo, type InfoFile } from '../../lib/track-info';
@@ -11,8 +11,7 @@ import { trackInfo, type InfoFile } from '../../lib/track-info';
 export const GET: APIRoute = async ({ url, request }) => {
   const urls = await publicUrls();
   const fileId = url.searchParams.get('f') ?? '';
-  const asked = (url.searchParams.get('lang') ?? '').toLowerCase();
-  const lang: SiteLang = asked.startsWith('ja') ? 'ja' : asked.startsWith('en') ? 'en' : asked.startsWith('zh') ? 'zh' : siteLangFromHeader(request.headers.get('accept-language'));
+  const lang = apiLang(url, request);
   const database = publicDb();
   const file = urls && /^[\w-]{1,80}$/.test(fileId)
     ? await database
@@ -24,7 +23,7 @@ export const GET: APIRoute = async ({ url, request }) => {
       .bind(fileId)
       .first<InfoFile>()
     : null;
-  if (!urls || !file) return new Response(JSON.stringify({ error: 'not found' }), { status: 404, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  if (!urls || !file) return fail('not found', 404);
   const response = json(await trackInfo(database, env.MEDIA, file, { t: translator(lang), urls, fileOk: OPEN_FILE }));
   response.headers.set('cache-control', 'private, max-age=300');
   return response;

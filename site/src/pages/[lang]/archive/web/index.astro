@@ -1,5 +1,5 @@
 ---
-// 官网博物馆 (设计文档「公开站方案 · 2026-12 改版」): every archived copy of the circle's sites — rigeltheatre.com and
+// 官网博物馆 (设计文档「公开站方案 · 页面与网址」): every archived copy of the circle's sites — rigeltheatre.com and
 // the personal sites before it, each copy (a Wayback Machine capture, a mirror, a crawl) opened at its home page
 // in the viewer ([edition].astro), its files served sandboxed (pages/museum/[edition]/[...path].ts).
 import Site from '../../../../layouts/Site.astro';
@@ -53,17 +53,11 @@ const viewer = (edition: string) => `${pages.museum}${encodeURIComponent(edition
 </Site>
 
 <style>
-  .pg-head { padding-top: 36px; padding-bottom: 30px; }
-  .pg-head .crumbs { margin-bottom: 14px; }
-  .pg-head .lead { margin: 12px 0 0; max-width: 680px; font-size: 15px; }
-  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
-  .sec-title.small { font-size: 34px; margin-right: auto; }
+  .pg-head .lead { max-width: 680px; }
   .copies { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; margin-top: 16px; }
   .copy { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
   .c-ic { width: 44px; height: 44px; border-radius: 12px; background: var(--fill); display: grid; place-items: center; color: var(--accent); flex: none; }
   .c-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .c-t b { font-weight: 700; overflow-wrap: anywhere; }
   .c-t .mono { font-size: 12px; }
-  .acc { color: var(--accent); }
-  @media (max-width: 900px) { .pg-head { padding-top: 16px; } }
 </style>

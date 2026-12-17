@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { json } from '../../lib/api';
 import { publicDb } from '../../lib/db';
-import { siteLangFromHeader, translator, type SiteLang } from '../../lib/i18n';
+import { apiLang, translator } from '../../lib/i18n';
 import { editionLines, filterWorks, playItem, publicWorks, songPage, type Context, type Work } from '../../lib/public/catalog';
 import { publicUrls } from '../../lib/public/media';
 import { seriesSlug } from '../../lib/public/paths';
@@ -20,8 +20,7 @@ const MOST = 400;
  * Only what can be played; the player shuffles if asked to.
  */
 export const GET: APIRoute = async ({ url, request }) => {
-  const asked = (url.searchParams.get('lang') ?? '').toLowerCase();
-  const lang: SiteLang = asked.startsWith('ja') ? 'ja' : asked.startsWith('en') ? 'en' : asked.startsWith('zh') ? 'zh' : siteLangFromHeader(request.headers.get('accept-language'));
+  const lang = apiLang(url, request);
   const urls = await publicUrls();
   const nothing = () => {
     const r = json([]);

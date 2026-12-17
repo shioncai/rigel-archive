@@ -72,6 +72,11 @@ export function siteLangFromHeader(header: string | null): SiteLang {
   return 'en';
 }
 
+/** The language a public API answers in: the page's own (?lang=, its html lang: zh-CN, ja, en), else the browser's. */
+export function apiLang(url: URL, request: Request): SiteLang {
+  return siteLangFromHeader([url.searchParams.get('lang'), request.headers.get('accept-language')].filter(Boolean).join(','));
+}
+
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 

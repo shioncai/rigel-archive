@@ -1,5 +1,5 @@
 ---
-// 官网博物馆 · a copy of a site in a sandboxed frame (设计文档「公开站方案 · 2026-12 改版」): its pages as they were,
+// 官网博物馆 · a copy of a site in a sandboxed frame (设计文档「公开站方案 · 页面与网址」): its pages as they were,
 // from /museum/<edition>/ (pages/museum/[edition]/[...path].ts); ?p= opens one page of it. Nothing in the frame
 // runs, and it cannot reach this site (its own opaque origin); its links stay inside the copy.
 import Site from '../../../../layouts/Site.astro';
@@ -76,10 +76,10 @@ const others = all.filter((s) => s.work.id === copy.work.id && s.edition !== cop
 </style>
 
 <script>
+  // 其他存档: another copy of the site, through the router (the player keeps playing).
+  import { navigate } from 'astro:transitions/client';
   document.addEventListener('change', (e) => {
-    const select = (e.target as HTMLElement).closest('select[data-go]') as unknown as HTMLSelectElement | null;
-    if (!select || !select.value) return;
-    e.stopImmediatePropagation();
-    location.href = select.value;
-  }, true);
+    const select = e.target;
+    if (select instanceof HTMLSelectElement && select.matches('[data-go]') && select.value) navigate(select.value);
+  });
 </script>

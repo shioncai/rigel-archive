@@ -101,7 +101,7 @@ export interface Work {
 }
 
 /** «其他» in the series column means none (the seed catalogue's placeholder). */
-const seriesOf = (s: string | null) => (s && !/^(其他|other|なし|-)$/i.test(s.trim()) ? s.trim() : null);
+export const seriesOf = (s: string | null) => (s && !/^(其他|other|なし|-)$/i.test(s.trim()) ? s.trim() : null);
 
 /** Every published release, newest first, with its picture (the first cover of its first collected edition). */
 export async function publicWorks(database: D1Database, ctx: Context): Promise<Work[]> {

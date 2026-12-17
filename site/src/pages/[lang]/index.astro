@@ -1,5 +1,5 @@
 ---
-// 首页 (设计文档「公开站方案 · 2026-12 改版」): the newest work with the latest ones fanned out behind it under Orion,
+// 首页 (设计文档「公开站方案 · 页面与网址」): the newest work with the latest ones fanned out behind it under Orion,
 // 继续收听 (what this browser was playing), the notice and the author's posts (近况), 最新收录, 从这里开始听 (a
 // random song, the song with the most recordings, the series) and the four names the circle has worked under.
 import Site from '../../layouts/Site.astro';
@@ -231,7 +231,6 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
   .hero-fan .cap { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 12px; color: var(--muted); }
 
   .resumes { position: relative; z-index: 3; margin-top: -52px; }
-  .resumes[hidden] { display: none; }
   .resumes h2 { margin: 0 0 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.16em; color: var(--muted); }
   .resume-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
   .resume { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px; border-radius: 16px; background: color-mix(in srgb, var(--rs) 94%, transparent); box-shadow: var(--sh1), inset 0 0 0 1px var(--line); }
@@ -264,11 +263,9 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
   .lang-switch button { border: 0; background: none; color: var(--muted); font: inherit; padding: 3px 10px; border-radius: 999px; cursor: pointer; }
   .lang-switch button[aria-pressed='true'] { background: var(--fill2); color: var(--ink); }
   .post-body { margin: 0; font-size: 16px; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; line-clamp: 12; overflow: hidden; }
-  .post-body[hidden] { display: none; }
   .post.open .post-body { -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
   .post-body a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; }
   .post-more { justify-self: start; margin-top: -6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-  .post-more[hidden] { display: none; }
   .post-pic img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: 50% 30%; border-radius: 12px; display: block; }
   .post .more { font-size: 13px; }
   .post .more:hover { color: var(--ink); }
@@ -283,7 +280,6 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
   .posts.only .accounts .name { flex: none; }
   .small { font-size: 12px; }
 
-  .acc { color: var(--accent); }
   .latest { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px; }
 
   .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 18px; margin-top: 22px; }
@@ -332,10 +328,6 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
 <script>
   // 继续收听: what the player (scripts/player.ts) kept in this browser, shown on the home page; its button resumes
   // it. 近况: a post shows its translation or the original.
-  function setUp() {
-    drawResumes();
-  }
-
   /** 继续收听: the list in the player first, then the ones played before it (scripts/player.ts), three at most. */
   function drawResumes() {
     const box = document.querySelector<HTMLElement>('[data-resumes]');
@@ -375,7 +367,7 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
   }
   // The player kept something (another list started, a pause, a track changed): draw them again.
   document.addEventListener('player:kept', drawResumes);
-  document.addEventListener('astro:page-load', setUp);
+  document.addEventListener('astro:page-load', drawResumes);
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-post-show]');
     const post = b?.closest('[data-post]');

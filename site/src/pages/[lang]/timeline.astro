@@ -1,5 +1,5 @@
 ---
-// 年表 (设计文档「公开站方案 · 2026-12 改版」): every year since the first work — the works' releases (listed by
+// 年表 (设计文档「公开站方案 · 页面与网址」): every year since the first work — the works' releases (listed by
 // themselves), the events they premiered at, and the entries this site writes itself (名义 changes, music games,
 // others; lib/public/content.ts), newest first. Narrowed by kind, or to 重点. Years on the left jump down the page.
 import Site from '../../layouts/Site.astro';
@@ -54,7 +54,7 @@ const summary = (list: TimelineEntry[]) => {
 
   <div class="wrap tl-body">
     {years.length > 1 && (
-      <nav class="rail" aria-label={t('年份')}>
+      <nav class="rail" aria-label={t('年份')} data-spy>
         {years.map((y) => <a class="mono" href={`#y${y}`}><span>{y}</span><span class="muted">{ofYear(y).length}</span></a>)}
       </nav>
     )}
@@ -107,9 +107,6 @@ const summary = (list: TimelineEntry[]) => {
 </Site>
 
 <style>
-  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
-  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .tl-body { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 40px; padding-top: 8px; }
   .rail { position: sticky; top: 16px; align-self: start; display: grid; gap: 2px; padding-top: 36px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: none; }
   .rail a { display: flex; justify-content: space-between; gap: 10px; padding: 4px 10px; border-radius: 8px; font-size: 13px; }
@@ -144,7 +141,6 @@ const summary = (list: TimelineEntry[]) => {
   .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .entry:not(.release) .detail { font-size: 14px; color: var(--ink2); }
   @media (max-width: 900px) {
-    .pg-head { padding-top: 16px; }
     .tl-body { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .rail { position: sticky; top: 0; z-index: 5; display: flex; overflow-x: auto; padding: 8px 20px; margin: 0 -20px; max-height: none; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
     .rail a { flex: none; }
@@ -160,20 +156,5 @@ const summary = (list: TimelineEntry[]) => {
 
 <script>
   // The year in view is marked in the rail.
-  function watch() {
-    const links = new Map(Array.from(document.querySelectorAll<HTMLAnchorElement>('.rail a')).map((a) => [a.getAttribute('href')!.slice(1), a]));
-    if (!links.size) return;
-    const seen = new IntersectionObserver((list) => {
-      for (const e of list) {
-        if (!e.isIntersecting) continue;
-        for (const [id, a] of links) a.classList.toggle('on', id === e.target.id);
-      }
-    }, { rootMargin: '0px 0px -70% 0px' });
-    for (const id of links.keys()) {
-      const el = document.getElementById(id);
-      if (el) seen.observe(el);
-    }
-    document.addEventListener('astro:before-swap', () => seen.disconnect(), { once: true });
-  }
-  document.addEventListener('astro:page-load', watch);
+  import '../../scripts/scroll-spy';
 </script>

@@ -13,6 +13,7 @@
 | --- | --- |
 | `site/` | 网站与管理后台：Astro 7 + Cloudflare Workers，D1 数据库，R2 存储 |
 | `tools/ra/` | 导入工具与处理程序 `ra`（Python，用 uv 管理）：扫描、解包、读规格、归类建议、种子数据、上传到云端、处理队列、推流版、声学指纹、备份；`Dockerfile` 是云端容器的镜像 |
+| `tools/site-check/` | 公开站的浏览器检查脚本（Playwright）：爬站、各尺寸排版、交互、播放器 |
 | `tools/ra/cloud.env` | 连接线上站点的地址与密钥（服务令牌、处理程序令牌）；只在本机，不进 git |
 | `tools/ra/backup.env` | B2 密钥与备份加密口令；只在本机，不进 git，**另存一份到密码管理器** |
 | `data/seed/catalog.yaml` | 初始作品目录（53 个作品）；导入后以数据库为准 |
@@ -218,46 +219,89 @@ rclone copy vault:blobs ./blobs           # 取回全部原件（文件名就是
 
 ## 公开站
 
-方案见设计文档的标签页「公开站方案」。页面在 `site/src/pages/[lang]/`，每页有中、日、英三个网址（`/zh/…`、`/ja/…`、`/en/…`），
-打开 `/` 时按上次选的语言，否则按浏览器语言。外框是 `layouts/Site.astro`（深色星空，访客可切浅色，记在 `rigel.site.theme`），
-作品页与后台「预览公开页」共用 `components/ReleaseView.astro` 和 `lib/release-view.ts`，播放器 `components/Player.astro`
-（换页不中断、队列、随机、循环、锁屏控制、无损 / 省流，记在 `rigel.player`；网络跟不上无损、一分钟内累计卡住 6 秒时，
-本次访问自动改播省流，访客在播放版本菜单里选过就不再自动切换）。
+设计见设计文档的标签页「公开站方案」和设计画布 https://claude.ai/artifact/RYaPcD3tRSot6BBq7fk8Rk 的「最终版 · 完整页面」
+（2026-12 改版「夜色」）。每个页面有中、日、英三个网址（`/zh/…`、`/ja/…`、`/en/…`，`lib/public/paths.ts`），打开 `/`
+时按上次选的语言（cookie），否则按浏览器语言。页面在 `site/src/pages/[lang]/`：
 
+| 页面 | 网址（省略语言） | 文件 |
+| --- | --- | --- |
+| 首页 | `/` | `index.astro`：最新作品与叠放的封面、继续收听、置顶公告、近况、最新收录、从这里开始听、名义 |
+| 作品库 | `/works/` | `works/index.astro`：按年份平铺或列表（`?view=list`），按形式、名义、系列、年份、可播放筛选 |
+| 作品页 | `/works/{id}/`（`?edition=`） | `works/[id].astro` + `components/ReleaseView.astro`：版本菜单、曲目、附件、本站备注、链接、同年作品 |
+| 版本对照 | `/works/{id}/editions/` | `works/[id]/editions.astro`：各版本卡片与「曲目 × 版本」时长表 |
+| 乐曲索引 / 乐曲页 | `/songs/`、`/songs/{id}/` | `songs/index.astro`、`songs/[id].astro`：全部录音、录音时间线、串烧、相关乐曲 |
+| 年表 | `/timeline/` | `timeline.astro`：自动条目（发行、活动）+ 后台手写的条目，可只看重点 |
+| 名义 / 系列 | `/eras/{id}/`、`/series/{slug}/` | `eras/[id].astro`、`series/[slug].astro`：整组播放走 `/api/queue` |
+| 音游收录 | `/games/` | `games.astro` |
+| 资料库 | `/archive/`（`?kind=`） | `archive/index.astro`：网页存档、视频、MIDI、BMS、乐谱；分类见下文 |
+| 官网博物馆 | `/archive/web/`、`/archive/web/{edition}/` | 旧网站存档在沙箱框架里只读浏览；文件由 `pages/museum/[edition]/[...path].ts` 按原路径提供（CSP sandbox，脚本不运行） |
+| 搜索 | `/search?q=` | `search.astro` + `lib/public/search.ts`：乐曲、录音、作品、资料，忽略大小写和变音符号（`fold.ts`） |
+| 关于 | `/about/` | `about.astro`：文字与更新记录在后台改 |
+
+旧地址 `?view=compare`、`/works/?view=timeline` 301 到版本对照与年表（`lib/public/query.ts` 的 `moved()`）。
+`sitemap.xml` 列出各页、名义、系列和已发布作品的三语网址；乐曲页靠作品页与索引找到。
+
+**外观**
+- 外框 `layouts/Site.astro`：页头（站标、五个栏目、搜索框、语言、配色菜单）、手机菜单、页脚、播放器。Astro 的 `ClientRouter`
+  页内换页，播放器用 `transition:persist` 保留，所以页面脚本都在 `astro:page-load` 里重新挂上。
+- 样式 `styles/site.css`：开头是颜色与字体变量，三套配色——夜蓝（默认）、墨黑（`data-theme="ink"`）、晨曦（`"dawn"`），
+  访客的选择记在 `localStorage` 的 `rigel.site.theme`，`Site.astro` 开头的脚本在画出前套用；之后是各页共用的部件
+  （`.wrap`、`.pg-head`、`.sec-title`、表格 `.tl`、筛选按钮 `.fc`、`.btn`、`.chips`、`.tools`、`.scroll-x`、弹层 `.lightbox` 等）。
+  页面自己的样式写在页面里（scoped）。断点 900 px（平板）、560 px（手机）；`[hidden]` 一律不显示。新样式用变量，不写死颜色。
+- 星座（`components/site/Sky.astro`，SVG 在 `assets/sky/`，星位来自 d3-celestial / Hipparcos）：每页一个，正文背后渐隐；
+  手机与平板上按各星座的 `fit` 缩小移到右上角或标题旁。作品叠放 `Fan.astro`，封面 `Cover.astro`、`WorkCard.astro`，
+  线条图标 `Icon.astro`。
+- 字体自行托管在 `public/fonts/`（大陆打不开 Google Fonts）：Cormorant Garamond、Manrope、IBM Plex Mono、思源宋体（Noto Serif
+  SC / JP），按 unicode-range 切片，页面只下载用到的字；`fonts.css` 列出全部切片，许可在 `LICENSES.txt`。加字重时用 Chrome 的
+  User-Agent 向 `fonts.googleapis.com/css2` 要 CSS，下载每个切片、按内容命名，改写 `fonts.css` 里的地址。`public/_headers`
+  让字体文件缓存一年。
+- 图标：`public/` 的 favicon、apple-touch-icon、`icon-*.png`、`admin-favicon.*` 原样取自站长提供的图标包（仓库根目录 `icons-v2/`，
+  不进 git）；`site.webmanifest` 是本站自己写的；页头页脚的标志是 `components/site/BrandMark.astro` 里内联的 SVG，换图标包时手动更新。
+
+**播放器**（`components/Player.astro`，逻辑在 `scripts/player.ts`）
+- 页面用属性提供曲目：`[data-queue]` 里的 `[data-track]` 行、`[data-play]`、`[data-play-all="#列表"]`（`data-order="shuffle"`
+  随机）、`[data-play-url="/api/queue?…"]`（名义、系列、乐曲、作品库当前筛选，列表不放进页面）、`[data-play-random]`、
+  首页继续收听的 `[data-resume]`。说明在 `Player.astro` 开头。
+- 本机记录：`rigel.player`（队列、位置、随机与循环、所选音质）、`rigel.player.recent`（换掉的列表，各记停下的位置，最多 4 个；首页「继续收听」连同正在播放的最多显示 3 个）。
+- 音质：默认无损推流，菜单可改原件或省流；网络跟不上无损（一分钟内累计卡住 6 秒）时本次访问自动改播省流，访客选过就不再自动切换。
+  地址过期或加载失败时向 `/api/play` 要新地址，从原位置接着播。
+- 正在播放（`scripts/now-playing.ts`）：点播放条封面打开，返回键、Esc 关闭；详情、歌词和波形一次从 `/api/track` 取。
+- 接口：`/api/play`、`/api/queue`、`/api/random`（每种语言缓存 4 份随机队列，各 1 分钟）、`/api/track`，都带 `?lang=`
+  （没有时按 Accept-Language，`apiLang()`），出错时 `no-store`。
+- 弹层 `scripts/lightbox.ts`：附件与资料库里 `a[data-view]` 的图片、文本（自动识别 UTF-8 / UTF-16 / Shift_JIS）、视频；
+  `scripts/scroll-spy.ts`：年表的年份和关于页目录随滚动标出当前位置（`nav[data-spy]`）。
+
+**数据与规则**
 - **地址**（`lib/hosts.ts`，`wrangler.jsonc` 的 `PUBLIC_HOST` / `ADMIN_HOST`）：公开站在 `rigeltheatre.fans`，后台在
   `admin.rigeltheatre.fans`（那里的其他网址转到公开站），公开站域名上的 `/admin` 是 404；`www` 与 `http://` 转到
-  `https://rigeltheatre.fans`。其他主机（本地开发、容器访问的 `site.internal`）两边都提供，和有域名之前一样。
+  `https://rigeltheatre.fans`。其他主机（本地开发、容器访问的 `site.internal`）两边都提供。公开页的响应都带
+  `x-frame-options`、`referrer-policy`、`nosniff` 与 HSTS（`middleware.ts` 的 `publicHeaders`）。
 - **就近读取**：公开页、`/api/*`、媒体地址的检查用 `publicDb()`（`lib/db.ts`，D1 Sessions API），从离访客最近的数据库副本读取；
   副本可能比后台刚保存的改动晚一点点。写入照常进主库。
-
-- **公开规则**集中在 `site/src/lib/public/rules.ts`：作品要改为「已发布」才出现；版本只列已收录与部分缺档；文件按权属——
+- **公开规则**集中在 `lib/public/rules.ts`：作品要改为「已发布」才出现；版本只列已收录与部分缺档；文件按权属——
   社团自有、已获授权的可看可听，第三方只列条目，**权属未定的不显示**（检查清单「已发布的作品里有权属未定的文件」列出）。
+  作品页、乐曲、搜索等的查询在 `lib/public/catalog.ts`，作品页的数据在 `lib/release-view.ts`（与后台「预览公开页」共用）。
 - **媒体地址**（`lib/public/media.ts`，`pages/media/[...path].ts`）：页面给出的地址都带签名，别的地址一律 404。图片预览与封面是
-  长期地址；声音、视频、文字是 2 小时内有效的地址，过期后播放器向 `/api/play` 要新地址接着播。带其他网站 Referer 的请求返回 403。
-  签名密钥是 `MEDIA_KEY`：线上 `wrangler secret put MEDIA_KEY`（`python3 -c "import secrets; print(secrets.token_urlsafe(32))"`），
-  本地开发没有设置时用固定的开发密钥。线上没有这个密钥时页面照常显示，但没有可播放、可查看的内容。换密钥会让所有旧地址失效。
+  长期地址；声音、视频、文字是 2 小时内有效的地址。带其他网站 Referer 的请求返回 403。签名密钥是 `MEDIA_KEY`：线上
+  `wrangler secret put MEDIA_KEY`（`python3 -c "import secrets; print(secrets.token_urlsafe(32))"`），本地开发没有设置时用
+  固定的开发密钥。线上没有这个密钥时页面照常显示，但没有可播放、可查看的内容。换密钥会让所有旧地址失效。
 - **缓存**（`lib/public/cache.ts`）：页面按「网址 + 目录版本 + 构建」存进 Workers 缓存；后台每次保存让目录版本加一
-  （`meta.public_version`），所以改动立即可见。10 分钟内算新鲜；之后 1 小时内的访问先拿到缓存里的页面，同时在后台重新生成
-  （远处的访客生成一页要 1 秒以上，这样很少需要等）。浏览器每次都重新确认（`max-age=0`），不用 Cloudflare 默认的 4 小时。
-  图片（长期地址，25 MB 以内）在检查地址之后按存储键存进同一缓存（`pages/media/[...path].ts`）；声音与视频直接从 R2 读。
-  Cache API 按 Cloudflare 数据中心分别缓存，只在正式域名上起作用。
-  网址里带页面不读的参数（`?x=…`、`utm_…`、重复或空的参数、格式不对的值）时，先 301 到去掉它们的网址再渲染
-  （`lib/public/query.ts`，不读数据库），所以缓存里的页面与它的键一致，加参数也绕不过缓存；页面新读一个参数时要登记在那里。
-  首页「随机播放」（`/api/random`）每种语言在边缘缓存 4 份随机队列、各 1 分钟，每次随机给其中一份。
-- **界面文字**：代码里写中文，日文在 `i18n-ja.ts`，英文在 `site/src/lib/i18n-en.ts`（只需公开站用到的文字）；
-  `npm run check:i18n` 同时检查公开站文字缺不缺英文。英文可按数字选词：`{n} {n:track|tracks}`。
-- 站名、官网链接、是否禁止搜索引擎收录在 `site/src/lib/site.ts` 一处；`robots.txt`（`pages/robots.txt.ts`）
-  跟着它：允许收录时只挡 `/api/` 和声音、视频地址，后台域名一律禁止。官方账号、联系邮箱、关于页的文字与更新记录在后台改
-  （见下一条），`site.ts` 和 `lib/site-settings.ts` 里写的是没改过时的默认值。
-- **公开站内容**（`/admin/site`，`lib/site-content.ts`、`lib/site-settings.ts`，迁移 0021、0022）：不来自作品目录、而由整理者
-  维护的公开内容，分六个标签——近况（作者帖子，X 的只填链接）、置顶公告、年表（全部条目在一张表里：作品发行与「首发活动」
-  自动生成的条目可以一键标重点、隐藏，也可以改写日期 / 标题 / 说明 / 链接，「恢复为自动条目」撤销改写；本站自己的条目可新建、
-  删除）、资料库（各分类的文件，勾选后改分类，按文件名搜索任意文件）、名义（年份、各语言的名称与介绍、顺序；新名义仍在整理台
-  把顶层文件夹设为「名义」）、站点信息（官方账号「名称 网址」每行一个、联系邮箱、关于页各段文字、更新记录）。都经 ChangeSet
-  保存，可在修改记录里撤销。
+  （`meta.public_version`），所以改动立即可见。10 分钟内算新鲜；之后 1 小时内的访问先拿到缓存里的页面，同时在后台重新生成。
+  浏览器每次都重新确认（`max-age=0`）。图片（长期地址，25 MB 以内）在检查地址之后按存储键存进同一缓存；声音与视频直接从 R2 读。
+  Cache API 按 Cloudflare 数据中心分别缓存，只在正式域名上起作用，本地开发不缓存。
+  网址里带页面不读的参数时，先 301 到去掉它们的网址（`lib/public/query.ts`，不读数据库），加参数绕不过缓存；
+  **页面新读一个参数时要登记在 `query.ts`**，否则会被去掉。
+- **限流**：Cloudflare 规则对 `/admin` 以外的路径每个 IP 每 10 秒超过 200 次就返回 429、封 10 秒；自己批量检查线上时要放慢（见「测试」）。
+- **界面文字**：代码里写中文，日文在 `i18n-ja.ts`，英文在 `lib/i18n-en.ts`（只需公开站用到的文字）；`npm run check:i18n`
+  同时检查公开站文字缺不缺英文、有没有不再使用的条目。英文可按数字选词：`{n} {n:track|tracks}`。
+- **站点信息**：站名、官网链接、是否禁止搜索引擎收录在 `lib/site.ts`；`robots.txt` 跟着它（允许收录时只挡 `/api/` 和声音、视频地址，
+  后台域名一律禁止）。官方账号、联系邮箱、关于页的文字与更新记录在后台改，`site.ts` 和 `lib/site-settings.ts` 里的是默认值。
+- **公开站内容**（`/admin/site`，`lib/site-content.ts`、`lib/site-settings.ts`，迁移 0021、0022）：近况（作者帖子，X 的只填链接，
+  正文由 oEmbed 或 api.fxtwitter.com 取）、置顶公告、年表（自动条目可标重点、隐藏、改写，「恢复为自动条目」撤销；本站条目可增删）、
+  资料库、名义（年份、各语言名称与介绍、顺序）、站点信息。都经 ChangeSet 保存，可在修改记录里撤销。
 - **资料库分类**（`files.archive`，迁移 0022；`lib/public/archive.ts`）：没设时按文件类型自动归类（网页、视频、MIDI、BMS；
   「用途」为 score 的归乐谱）；设了就按设的，`none` 不列入。在公开站内容的「资料库」、文件页、整理台和版本页「文件」的右键菜单
-  （「资料库分类…」，可多选）里设。
+  （「资料库分类…」，可多选）里设。官网博物馆只列形式为「网页」的作品的版本。
 - 本地查看：在后台把作品改为「已发布」，打开 http://localhost:4321/zh/ 。
 
 ## 界面语言
@@ -436,14 +480,14 @@ rclone copy vault:blobs ./blobs           # 取回全部原件（文件名就是
   显示，用来把这对移出合并候选。合并乐曲时关系随之移到保留的那首；删除没有曲目的乐曲前先删它的关系，撤销时一起恢复。
 - **公开乐曲页**：同一作品的几个版本（wav / flac / Bandcamp …）合为一行，行内列出各版本链接，播放第一个能播放的；按曲目自己的
   日期标签排序（一个作品陆续收录多首时，如 BMS 合集，作品日期不代表每首的年份），没有日期的排在最后；标题下列出与乐曲名
-  不同的「其他标题」；录音说明显示在曲名旁；最后是公开的相关乐曲。
-- **预览公开页**（公开站作品页的样子）：左侧是已收录版本的导航（按类型排序，各有自己的网址，最后是「版本对照」），
-  右侧只显示所选版本：它自己的封面（各首不同时可切换）、信息与标签、曲目（只播放这个版本自己的文件）和附件（曲目以外的
-  文件，没有曲目的版本叫「文件」）。附件按整理者建的文件夹层级嵌套、默认全部收起，同一层文件夹在前、文件在后，各按名称排；
-  每个文件一行，不显示预览：图片、文本、视频在页内弹层里打开，音频由播放器播放（每个文件夹的音频各自连播）。手机上版本导航
-  变成顶部可横向滑动的一排按钮。页面由 `site/src/lib/release-view.ts`（取数据、算好链接）、`site/src/components/ReleaseView.astro`
-  （画页面、播放器）和 `site/src/components/site/AttachedFiles.astro`（附件的文件夹）组成，后台预览只是在外面加一条返回后台的
-  横条；公开站直接复用这些文件。
+  不同的「其他标题」；录音说明显示在曲名旁；之后是串烧、相关乐曲和音游收录。
+- **作品页与预览公开页**：公开站作品页和后台「预览公开页」是同一个组件（`lib/release-view.ts` 取数据、算好链接，
+  `components/ReleaseView.astro` 画页面，`components/site/AttachedFiles.astro` 画附件的文件夹）。页头是封面（其他版本叠在后面，
+  角上标「n 个版本」）、标题和按钮（播放、随机、复制链接、版本菜单、对照全部版本）；每个版本有自己的网址（`?edition=`），
+  只列已收录与部分缺档的版本。下面是所选版本的曲目（同一乐曲的其他录音以小标签链到乐曲页），旁边是备注、制作人员、附件和链接。
+  附件按整理者建的文件夹层级嵌套、默认全部收起，同一层文件夹在前、文件在后，各按名称排；每个文件一行，不显示预览：图片、文本、
+  视频在页内弹层里打开，音频由播放器播放（每个文件夹的音频各自连播）。只有视频的版本（PV）把视频放在封面的位置。
+  公开页另列同年的其他作品；后台预览只是在外面加一条返回后台的横条。
 
 ## 测试
 
@@ -452,5 +496,8 @@ cd tools/ra && uv run pytest        # 需要 metaflac、rclone 的几项在本�
 docker build -t ra-processor tools/ra
 docker run --rm -v "$PWD:/repo:ro" -w /repo/tools/ra -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e UV_CACHE_DIR=/tmp/uv \
   --entrypoint sh ra-processor -c 'uv sync -q --frozen && uv run -q --no-sync pytest -q -p no:cacheprovider'
-cd site && npx astro check && npm run check:i18n
+cd site && npx astro check && npm run check:i18n && npm test
 ```
+
+`astro check` 与构建不要在 `npm run dev` 开着时跑（会弄坏 Vite 的缓存），先 `npx astro dev stop`。
+公开站的浏览器检查（爬站、各尺寸排版、交互、播放器）在 `tools/site-check/`，用法见那里的 README。

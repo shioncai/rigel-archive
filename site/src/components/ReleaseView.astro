@@ -1,10 +1,11 @@
 ---
-// The album page (作品页) of a release, drawn from lib/release-view.ts (设计文档「公开站方案 · 2026-12 改版」): at the
+// The album page (作品页) of a release, drawn from lib/release-view.ts (设计文档「公开站方案 · 页面与网址」): at the
 // top the cover with the work's other editions stacked behind it, the title, and the buttons — play, shuffle, copy
 // the link, choose an edition (each has its own address, ?edition=), 对照全部版本; under it the chosen edition's
 // tracks (another recording of a song is a chip to its page), and beside them its notes, credits, attachments (as
-// closed folders, components/site/AttachedFiles.astro) and links. An edition of videos only (a PV) shows them in
-// the cover's place. The public page adds the works before and after it and the others of its year.
+// closed folders, components/site/AttachedFiles.astro; pictures, text and videos open over the page, scripts/
+// lightbox.ts) and links. An edition of videos only (a PV) shows them in the cover's place. The public page adds
+// the other works of its year.
 // The page around it (its <html>, colours, the player) is the caller's: the public site's layouts/Site.astro, or
 // the admin's pages/admin/releases/[id]/preview.astro. Tracks play in components/Player.astro.
 import { RELATION_MARK, RELATION_TEXT } from '../lib/editions';
@@ -260,7 +261,6 @@ const pad = (n: number) => String(n).padStart(2, '0');
     {Astro.slots.has('after') && <section class="section"><slot name="after" /></section>}
   </div>
 </div>
-<dialog class="lightbox" id="lightbox"></dialog>
 
 <style is:global>
   .release { position: relative; }
@@ -277,6 +277,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .rv-cover.none { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 10%; background: linear-gradient(160deg, var(--fill2), var(--fill)); box-shadow: inset 0 0 0 1px var(--line2), var(--sh2); }
   .rv-cover.none .serif { font-size: 40px; font-weight: 600; line-height: 1.05; overflow-wrap: anywhere; }
   .rv-cover.none i { font-style: normal; font-size: 12px; color: var(--muted); }
+  .rv-stack:has(.rv-badge) .rv-cover.none { padding-bottom: 64px; } /* 暂无封面 above the 「n 个版本」 badge */
   .rv-badge { position: absolute; left: 14px; bottom: 14px; height: 30px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 84%, transparent); font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
   .release .thumbs { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; position: relative; }
   .release .thumbs button { border: 2px solid transparent; padding: 0; border-radius: 8px; background: none; cursor: pointer; }
@@ -305,12 +306,10 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .rv-menu .rv-text b { font-size: 14px; overflow-wrap: anywhere; }
   .rv-menu .rv-text span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .rv-check { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-  .acc { color: var(--accent); }
 
   .rv-main { padding-top: 8px; }
   .rv-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px; }
   .rv-tracks { flex: 999 1 680px; min-width: 0; }
-  .scroll-x { overflow-x: auto; }
   .tracks { min-width: 520px; }
   .tracks th.n, .tracks td.n { width: 7%; padding-left: 16px; }
   .tracks .oth { width: 19%; }
@@ -377,11 +376,6 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .release .clip-mark { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: 11px; color: var(--accent); white-space: nowrap; vertical-align: 1px; font-weight: 600; }
   .release .clip-mark.muted { color: var(--muted); background: var(--fill); }
 
-  .lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
-  .lightbox::backdrop { background: rgb(0 0 0 / 0.8); }
-  .lightbox img { max-width: 94vw; max-height: 90vh; display: block; }
-  .lightbox video { max-width: 94vw; max-height: 90vh; display: block; background: #000; }
-  .lightbox pre { background: var(--rs); color: var(--ink); padding: 16px; max-width: 90vw; max-height: 86vh; overflow: auto; white-space: pre-wrap; margin: 0; border-radius: 12px; font-size: 13px; }
   @media (max-width: 900px) {
     .rv-hero { padding-top: 16px; padding-bottom: 32px; gap: 24px; }
     .rv-art { flex: 1 1 100%; min-width: 0; max-width: 340px; margin: 0 auto; }
@@ -400,6 +394,8 @@ const pad = (n: number) => String(n).padStart(2, '0');
 </style>
 
 <script>
+  import '../scripts/lightbox';
+
   // The edition menu (版本): the page's top clips what overflows it, so the open menu is placed on the screen
   // itself, under its button or above it when there is more room there; a click elsewhere, Escape or scrolling
   // closes it. Without scripts it opens in place.
@@ -450,11 +446,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
   // Once per visit (pages may be swapped in place by the public site's router), so everything listens on
   // the document. Tracks are played by components/Player.astro.
-  //
-  // This listens in the capture phase: the router (ClientRouter) also listens for clicks on the document and
-  // was there first, so on the way up it would take a picture's link for a page, go there and stop the
-  // player. Caught on the way down, the click is already handled (defaultPrevented) when it gets there.
-  document.addEventListener('click', async (e) => {
+  document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     // The covers of an edition whose tracks carry different ones.
     const thumb = target.closest<HTMLButtonElement>('[data-cover]');
@@ -466,80 +458,21 @@ const pad = (n: number) => String(n).padStart(2, '0');
     }
     // An edition of several videos: the list puts one in the player at the top.
     const show = target.closest<HTMLButtonElement>('[data-show]');
-    if (show) {
-      let shown: HTMLElement | null = null;
-      for (const figure of Array.from(document.querySelectorAll<HTMLElement>('[data-lead]'))) {
-        const on = figure.dataset.lead === show.dataset.show;
-        if (!on) figure.querySelector('video')?.pause();
-        figure.hidden = !on;
-        if (on) shown = figure;
-      }
-      for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-show]'))) {
-        b.classList.toggle('on', b === show);
-        b.setAttribute('aria-pressed', String(b === show));
-      }
-      if (shown) {
-        shown.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        shown.querySelector('video')?.play().catch(() => {});
-      }
-      return;
+    if (!show) return;
+    let shown: HTMLElement | null = null;
+    for (const figure of Array.from(document.querySelectorAll<HTMLElement>('[data-lead]'))) {
+      const on = figure.dataset.lead === show.dataset.show;
+      if (!on) figure.querySelector('video')?.pause();
+      figure.hidden = !on;
+      if (on) shown = figure;
     }
-    // Pictures, text files and videos open over the page.
-    const a = target.closest<HTMLAnchorElement>('a[data-view]');
-    const box = document.querySelector<HTMLDialogElement>('#lightbox');
-    // Ctrl / Shift / ⌘-clicks still open the file in a new tab or window.
-    if (!a || !box || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    box.innerHTML = '';
-    if (a.dataset.view === 'image') {
-      const img = document.createElement('img');
-      img.src = a.href;
-      img.alt = '';
-      box.appendChild(img);
-      box.showModal();
-      return;
+    for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-show]'))) {
+      b.classList.toggle('on', b === show);
+      b.setAttribute('aria-pressed', String(b === show));
     }
-    if (a.dataset.view === 'video') {
-      const video = document.createElement('video');
-      video.controls = true;
-      video.playsInline = true;
-      if (a.dataset.poster) video.poster = a.dataset.poster;
-      for (const s of JSON.parse(a.dataset.sources ?? '[]') as { src: string; type: string }[]) {
-        const source = document.createElement('source');
-        source.src = s.src;
-        source.type = s.type;
-        video.appendChild(source);
-      }
-      box.appendChild(video);
-      box.showModal();
-      video.play().catch(() => {});
-      return;
+    if (shown) {
+      shown.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      shown.querySelector('video')?.play().catch(() => {});
     }
-    const pre = document.createElement('pre');
-    pre.textContent = '…';
-    box.appendChild(pre);
-    box.showModal();
-    const bytes = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
-    let text = new TextDecoder('utf-8').decode(bytes);
-    if (text.includes('\uFFFD')) {
-      for (const enc of ['utf-16le', 'shift_jis']) {
-        try {
-          text = new TextDecoder(enc, { fatal: true }).decode(bytes);
-          break;
-        } catch {
-          // next
-        }
-      }
-    }
-    pre.textContent = text;
-  }, true);
-  // Closed (a click, Esc), the lightbox lets go of what it showed, so a video stops. «close» does not bubble.
-  document.addEventListener('close', (e) => {
-    if ((e.target as HTMLElement).matches?.('dialog.lightbox')) (e.target as HTMLElement).innerHTML = '';
-  }, true);
-  document.addEventListener('click', (e) => {
-    // A click outside the text, or on the picture, closes it.
-    const box = (e.target as HTMLElement).closest<HTMLDialogElement>('dialog.lightbox');
-    if (box && (e.target === box || (e.target as HTMLElement).tagName === 'IMG')) box.close();
   });
 </script>

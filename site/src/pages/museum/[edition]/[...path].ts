@@ -7,7 +7,7 @@ import { editionTree, findInTree } from '../../../lib/public/archive';
 import { catalogueVersion } from '../../../lib/public/cache';
 
 /**
- * 官网博物馆 (设计文档「公开站方案 · 2026-12 改版」): the files of one archived copy of a site (an edition of the
+ * 官网博物馆 (设计文档「公开站方案 · 页面与网址」): the files of one archived copy of a site (an edition of the
  * 资料库 with web pages) by their paths on that site, so a page and its pictures, styles and frames load as they
  * did, under /museum/<edition>/<path>. Shown in pages/[lang]/archive/web/[edition].astro.
  *

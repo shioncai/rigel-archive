@@ -1,5 +1,5 @@
 ---
-// 作品库 (设计文档「公开站方案 · 2026-12 改版」): every published work, by year, seven to a row; narrowed by 形式,
+// 作品库 (设计文档「公开站方案 · 页面与网址」): every published work, by year, seven to a row; narrowed by 形式,
 // 名义, series and whether it can be played; newest or oldest first or by title; as covers or a list. Works with
 // several editions show cards stacked behind the cover. Older years wait behind a button. The filters are plain
 // links, so every view has its own address and works without scripts.
@@ -178,16 +178,12 @@ const meta = (w: Work) => [w.form, w.tracks ? t('{n} 首', { n: w.tracks }) : nu
 <style>
   .lib-head { padding-top: 40px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
   .count { margin-top: 12px; font-size: 12px; color: var(--muted); }
-  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .sorter label { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 700; }
-  .sorter select { border: 0; background: none; color: var(--ink); font: inherit; outline: none; height: 100%; cursor: pointer; }
-  .sorter select option { background: var(--rs); color: var(--ink); }
   .views { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--fill); }
   .views a { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; }
   .views a[aria-current='true'] { background: var(--ink); color: var(--bg); }
   .filters { display: grid; gap: 10px; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .chips .label { width: 44px; font-size: 11px; letter-spacing: 0.14em; color: var(--muted); }
+  .chips .label { flex: none; width: 44px; font-size: 11px; letter-spacing: 0.14em; color: var(--muted); }
   .sep { width: 1px; height: 22px; margin: 0 6px; background: var(--line2); }
   .legend { margin-left: auto; font-size: 11px; color: var(--muted); }
   .menu { position: relative; }

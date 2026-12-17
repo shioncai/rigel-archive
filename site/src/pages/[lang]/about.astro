@@ -1,8 +1,9 @@
 ---
-// 关于 (设计文档「公开站方案 · 2026-12 改版」「八、版权与权限」): the circle (its names, from the catalogue, and its
+// 关于 (设计文档「公开站方案 · 页面与网址」「八、版权与权限」): the circle (its names, from the catalogue, and its
 // accounts), what this site is and is not, how to ask for something to be taken down, and what changed on the
-// site. The page is prose, so each language has its own text here rather than a sentence-by-sentence table. A
-// contents list on the left follows the reader. Under Ursa Minor.
+// site. The page is prose, so each language has its own text here rather than a sentence-by-sentence table; the
+// paragraphs, accounts, contact and 更新记录 are edited in the admin (公开站内容 → 站点信息). A contents list on the
+// left follows the reader (scripts/scroll-spy.ts). Under Ursa Minor.
 import Site from '../../layouts/Site.astro';
 import Sky from '../../components/site/Sky.astro';
 import { publicDb } from '../../lib/db';
@@ -60,8 +61,8 @@ const timeline = [...eras].reverse();
   </section>
 
   <div class="wrap about">
-    <nav class="toc" aria-label={t('本页目录')}>
-      {ids.map((id) => <a href={`#${id}`} data-toc={id}>{text.toc[id]}</a>)}
+    <nav class="toc" aria-label={t('本页目录')} data-spy>
+      {ids.map((id) => <a href={`#${id}`}>{text.toc[id]}</a>)}
     </nav>
     <div class="body">
       <section id="circle">
@@ -99,7 +100,6 @@ const timeline = [...eras].reverse();
 </Site>
 
 <style>
-  .pg-head { padding-top: 36px; padding-bottom: 30px; }
   .about { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 48px; }
   .toc { position: sticky; top: 16px; align-self: start; display: grid; gap: 4px; padding-top: 40px; font-size: 14px; }
   .toc a { padding: 6px 12px; border-radius: 8px; color: var(--ink2); }
@@ -120,7 +120,6 @@ const timeline = [...eras].reverse();
   .log li { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); color: var(--ink2); }
   .log .mono { font-size: 13px; }
   @media (max-width: 900px) {
-    .pg-head { padding-top: 16px; }
     .about { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .toc { position: static; display: flex; flex-wrap: wrap; padding-top: 0; margin-bottom: 8px; }
     .eras > div, .log li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -128,17 +127,5 @@ const timeline = [...eras].reverse();
 </style>
 
 <script>
-  function watch() {
-    const links = new Map(Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-toc]')).map((a) => [a.dataset.toc!, a]));
-    if (!links.size) return;
-    const seen = new IntersectionObserver((list) => {
-      for (const e of list) if (e.isIntersecting) for (const [id, a] of links) a.classList.toggle('on', id === e.target.id);
-    }, { rootMargin: '0px 0px -70% 0px' });
-    for (const id of links.keys()) {
-      const el = document.getElementById(id);
-      if (el) seen.observe(el);
-    }
-    document.addEventListener('astro:before-swap', () => seen.disconnect(), { once: true });
-  }
-  document.addEventListener('astro:page-load', watch);
+  import '../../scripts/scroll-spy';
 </script>

@@ -1,5 +1,5 @@
 ---
-// 名义 (设计文档「公开站方案 · 2026-12 改版」): one of the names the circle has worked under — the four side by
+// 名义 (设计文档「公开站方案 · 页面与网址」): one of the names the circle has worked under — the four side by
 // side at the top, its description, what kinds of works it made, the songs its description names, and its works
 // oldest first. Under Corona Borealis.
 import Site from '../../../layouts/Site.astro';
@@ -113,16 +113,12 @@ const queue = `/api/queue?era=${encodeURIComponent(era.id)}`;
   .eras-nav .mono { font-size: 11px; color: var(--muted); }
   .era-hero { padding-top: 40px; padding-bottom: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 48px; }
   .era-text { flex: 1 1 520px; min-width: 0; }
-  .kick.acc { color: var(--accent); font-size: 12px; letter-spacing: 0.16em; }
+  .kick.acc { font-size: 12px; letter-spacing: 0.16em; }
   .era-text h1 { margin: 10px 0 0; font-size: 104px; font-weight: 600; line-height: 0.92; overflow-wrap: anywhere; }
   .desc { margin: 18px 0 0; max-width: 540px; font-size: 17px; line-height: 1.7; color: var(--ink2); white-space: pre-line; }
   .stats { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 22px; font-size: 14px; color: var(--muted); }
   .stats b { font-size: 20px; font-weight: 700; color: var(--ink); }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-  .btn.tall { height: 52px; }
   .era-fan { flex: 0 1 440px; position: relative; height: 380px; min-width: 300px; }
-  .sec-title.small { font-size: 36px; margin-right: auto; }
-  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
   .head-line .mono { font-size: 12px; }
   .named { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 20px; }
   .song-tile { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
@@ -141,3 +137,12 @@ const queue = `/api/queue?era=${encodeURIComponent(era.id)}`;
     .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   }
 </style>
+
+<script>
+  // On a phone the names scroll sideways: the one shown is brought into view.
+  document.addEventListener('astro:page-load', () => {
+    const nav = document.querySelector<HTMLElement>('.eras-nav');
+    const on = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  });
+</script>

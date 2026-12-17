@@ -1,4 +1,4 @@
-// 资料库 (设计文档「公开站方案 · 2026-12 改版」): the material beside the music — archived web pages (browsed in
+// 资料库 (设计文档「公开站方案 · 页面与网址」): the material beside the music — archived web pages (browsed in
 // 官网博物馆), videos, MIDI and BMS charts by the kind of file the processing program found, and sheet music by what
 // the 整理台 says a file is for (用途 score: a PDF may as well be a booklet) — wherever in the catalogue it was filed,
 // unless the organizers chose another category or none (公开站内容 → 资料库, the file page, the 整理台's menu).

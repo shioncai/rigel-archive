@@ -1,5 +1,5 @@
 ---
-// 资料库 (设计文档「公开站方案 · 2026-12 改版」): the material beside the music, all of it public to browse —
+// 资料库 (设计文档「公开站方案 · 页面与网址」): the material beside the music, all of it public to browse —
 // 官网博物馆 (the archived sites, browsed as they were), the five kinds of file with their counts, and the files
 // themselves: the latest of all kinds, or one kind page by page (?kind=, ?page=). Third-party files are listed
 // by name only (lib/public/archive.ts). Under Corvus.
@@ -30,7 +30,8 @@ const pagesCount = kind ? Math.max(1, Math.ceil(list.total / PER)) : 1;
 if (kind && page > pagesCount) return Astro.redirect(pages.archive({ kind }), 302);
 const label = (k: ArchiveKind) => ({ name: t(ARCHIVE_LABELS[k].name), unit: t(ARCHIVE_LABELS[k].unit, { n: counts[k].toLocaleString('en') }), text: t(ARCHIVE_LABELS[k].text) });
 const home = sites.find((s) => /rigeltheatre/i.test(s.work.title)) ?? sites[0];
-const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = { web: 'web', video: 'video', midi: 'midi', chart: 'chart', score: 'score' };
+/** A picture opens over the page (scripts/lightbox.ts); other files in a tab of their own. */
+const picture = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
 ---
 
 <Site title={kind ? label(kind).name : t('资料库')} section="archive" description={t('作品以外的资料')}>
@@ -70,7 +71,7 @@ const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = 
       <div class:list={['kinds', { compact: !!kind }]}>
         {ARCHIVE_KINDS.map((k) => (
           <a class="tile kind" href={k === 'web' && !kind ? pages.museum : pages.archive({ kind: k })} aria-current={kind === k ? 'true' : undefined}>
-            <Icon name={ICON[k]} size={24} stroke={1.6} />
+            <Icon name={k} size={24} stroke={1.6} />
             <span class="k-name">{label(k).name}</span>
             <span class="mono muted k-n">{label(k).unit}</span>
           </a>
@@ -97,7 +98,7 @@ const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = 
                   <td class="c-a">
                     {f.museum ? <a class="fc" href={`${pages.museum}${encodeURIComponent(f.museum.edition)}/?p=${encodeURIComponent(f.museum.path)}`}>{t('浏览')}</a>
                       : f.video ? <a class="fc" href={f.video.sources[0].src} data-view="video" data-sources={JSON.stringify(f.video.sources)} data-poster={f.video.poster ?? undefined}>{t('预览')}</a>
-                      : f.view ? <a class="fc" href={f.view} data-view={/\.(png|jpe?g|gif|webp)(\?|$)/i.test(f.name) ? 'image' : undefined} target={/\.(png|jpe?g|gif|webp)$/i.test(f.name) ? undefined : '_blank'} rel="noopener">{t('预览')}</a>
+                      : f.view ? <a class="fc" href={f.view} data-view={picture(f.name) ? 'image' : undefined} target={picture(f.name) ? undefined : '_blank'} rel="noopener">{t('预览')}</a>
                       : f.listed ? <span class="muted small">{t('只列条目')}</span> : null}
                   </td>
                 </tr>
@@ -115,13 +116,9 @@ const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = 
       )}
     </section>
   </div>
-  <dialog class="lightbox" id="lightbox"></dialog>
 </Site>
 
 <style>
-  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
-  .pg-head .crumbs { margin-bottom: 14px; }
-  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
   .museum { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 40px; padding: 32px; border-radius: 22px; background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 12%, transparent), var(--card) 60%); box-shadow: inset 0 0 0 1px var(--line2); }
   .museum:hover { background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, transparent), var(--card) 60%); }
   .m-text { display: grid; gap: 10px; }
@@ -138,7 +135,6 @@ const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = 
   .m-lines i { display: block; height: 8px; border-radius: 3px; background: var(--fill2); }
   .m-lines i:first-child { background: var(--line2); }
   .m-lines i.pill { margin-top: 8px; height: 26px; width: 110px; border-radius: 999px; }
-  .sec-title.small { font-size: 36px; margin-right: auto; }
   .kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
   .kinds.compact { margin-top: 0; }
   .kind { display: grid; align-content: start; gap: 8px; padding: 22px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
@@ -148,26 +144,18 @@ const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = 
   .k-name { font-size: 18px; font-weight: 800; }
   .kinds.compact .k-name { font-size: 15px; }
   .k-n { font-size: 12px; }
-  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
-  .acc { color: var(--accent); }
-  .scroll-x { overflow-x: auto; margin-top: 16px; }
+  .scroll-x { margin-top: 16px; }
   .files { width: 100%; min-width: 760px; }
   .c-n { width: 42%; } .c-k { width: 12%; } .c-w { width: 24%; }
-  .files .c-s { width: 10%; text-align: right; font-size: 13px; color: var(--muted); }
+  .files .c-s { width: 10%; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; }
   .files .c-a { width: 12%; text-align: right; padding-right: 14px; }
   .files tbody th { font-weight: 600; overflow-wrap: anywhere; }
   .pill { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--fill); color: var(--ink2); white-space: nowrap; }
   .small { font-size: 14px; color: var(--ink2); }
-  .quiet { text-decoration-color: transparent; }
-  .quiet:hover { text-decoration-color: currentColor; }
   .files .fc { margin-left: auto; display: inline-flex; height: 32px; }
   .pager { margin-top: 28px; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12px; }
-  .lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
-  .lightbox::backdrop { background: rgb(0 0 0 / 0.8); }
-  .lightbox :global(img), .lightbox :global(video) { max-width: 94vw; max-height: 90vh; display: block; }
   @media (max-width: 1080px) { .kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 900px) {
-    .pg-head { padding-top: 16px; }
     .museum { grid-template-columns: 1fr; padding: 22px; gap: 20px; }
     .m-title { font-size: 32px; }
     .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -177,40 +165,6 @@ const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = 
 </style>
 
 <script>
-  // Pictures and videos open over the page; the rest in a new tab.
-  document.addEventListener('click', (e) => {
-    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('.files a[data-view]');
-    const box = document.querySelector<HTMLDialogElement>('#lightbox');
-    if (!a || !box || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    box.innerHTML = '';
-    if (a.dataset.view === 'video') {
-      const video = document.createElement('video');
-      video.controls = true;
-      video.playsInline = true;
-      if (a.dataset.poster) video.poster = a.dataset.poster;
-      for (const s of JSON.parse(a.dataset.sources ?? '[]') as { src: string; type: string }[]) {
-        const source = document.createElement('source');
-        source.src = s.src;
-        source.type = s.type;
-        video.appendChild(source);
-      }
-      box.appendChild(video);
-      box.showModal();
-      video.play().catch(() => {});
-    } else {
-      const img = document.createElement('img');
-      img.src = a.href;
-      img.alt = '';
-      box.appendChild(img);
-      box.showModal();
-    }
-  }, true);
-  document.addEventListener('click', (e) => {
-    const box = (e.target as HTMLElement).closest<HTMLDialogElement>('#lightbox');
-    if (box && (e.target === box || (e.target as HTMLElement).tagName === 'IMG')) box.close();
-  });
-  document.addEventListener('close', (e) => {
-    if ((e.target as HTMLElement).id === 'lightbox') (e.target as HTMLElement).innerHTML = '';
-  }, true);
+  // Pictures and videos open over the page (scripts/lightbox.ts); the rest in a new tab.
+  import '../../../scripts/lightbox';
 </script>

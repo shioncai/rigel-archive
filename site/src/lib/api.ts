@@ -11,8 +11,11 @@ export function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 }
 
+/** An error as JSON; never kept by a browser or the edge. */
 export function fail(message: string, status = 400): Response {
-  return json({ error: message }, status);
+  const response = json({ error: message }, status);
+  response.headers.set('cache-control', 'no-store');
+  return response;
 }
 
 /**

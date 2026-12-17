@@ -1,5 +1,5 @@
 ---
-// 版本对照 (设计文档「公开站方案 · 2026-12 改版」): a work's public editions side by side — a card for each (where
+// 版本对照 (设计文档「公开站方案 · 页面与网址」): a work's public editions side by side — a card for each (where
 // it comes from, how many tracks, how long), then every track with its length in each edition («—» where an
 // edition lacks it, a mark where the audio differs), the totals, and each edition's note.
 import { env } from 'cloudflare:workers';
@@ -162,7 +162,6 @@ const playable = main?.chosen?.lines.some((l) => l.sources) ?? false;
   .ed-title .kick { letter-spacing: 0.16em; font-size: 12px; }
   .ed-title .pg-title { font-size: 68px; margin-top: 8px; }
   .ed-title .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
-  .acc { color: var(--accent); }
   .ed-actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .ed-cards { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 14px; }
   .ed-card { display: grid; align-content: start; gap: 6px; padding: 18px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
@@ -172,10 +171,10 @@ const playable = main?.chosen?.lines.some((l) => l.sources) ?? false;
   .ed-sub { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
   .ed-sum { margin-top: 6px; font-size: 12px; color: var(--muted); }
   .ed-def { justify-self: start; margin-top: 4px; padding: 2px 9px; border-radius: 999px; font-size: 11px; background: var(--accent); color: var(--on); }
-  .scroll-x { overflow-x: auto; margin-top: 36px; }
+  .scroll-x { margin-top: 36px; }
   .cmp { width: 100%; }
   .cmp .n { width: 5%; padding-left: 16px; font-size: 13px; color: var(--muted); }
-  .cmp tbody th { font-weight: 600; }
+  .cmp tbody th { font-weight: 600; min-width: 200px; }
   .cmp .c { text-align: right; font-size: 13px; color: var(--ink2); white-space: nowrap; }
   .cmp thead .c { font-family: var(--sans); }
   .cmp .none { color: var(--muted); }
@@ -183,10 +182,8 @@ const playable = main?.chosen?.lines.some((l) => l.sources) ?? false;
   .cmp tfoot th, .cmp tfoot td { height: 52px; border-top: 1px solid var(--line2); }
   .cmp tfoot th { font-size: 13px; color: var(--muted); font-weight: 600; }
   .cmp tfoot td.c { font-weight: 500; color: var(--ink); }
-  .tsub { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; margin: 14px 0 0; }
   .legend b { color: var(--accent); font-weight: 600; }
-  .sec-title.small { font-size: 36px; }
   .notes { margin-top: 18px; }
   .note-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
   .nm { font-weight: 700; overflow-wrap: anywhere; }

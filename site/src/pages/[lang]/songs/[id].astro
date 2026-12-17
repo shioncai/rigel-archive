@@ -1,8 +1,8 @@
 ---
-// 乐曲页 (设计文档「公开站方案 · 2026-12 改版」): one piece of music across the circle's works — the covers of
+// 乐曲页 (设计文档「公开站方案 · 页面与网址」): one piece of music across the circle's works — the covers of
 // the works it is in fanned out, a line of its recordings by year, every public recording oldest first (each
 // playable, linked to its edition's page), the songs it is linked with (medleys, parts, arrangements) and the
-// music games that carry it. Under Delphinus.
+// music games that carry it. Under Aries.
 import Site from '../../../layouts/Site.astro';
 import Fan from '../../../components/site/Fan.astro';
 import Icon from '../../../components/site/Icon.astro';
@@ -79,7 +79,7 @@ const playable = rows.some((r) => r.line.sources);
           {playable && (
             <>
               <button type="button" class="btn p tall" data-play-all="#versions" data-order="order"><Icon name="play" />{t('按时间顺序播放全部')}</button>
-              <button type="button" class="btn s tall" data-play-all="#versions" data-order="shuffle"><Icon name="shuffle" />{t('随机')}</button>
+              <button type="button" class="btn s tall shuf" data-play-all="#versions" data-order="shuffle" aria-label={t('随机')}><Icon name="shuffle" /><span class="lbl">{t('随机')}</span></button>
             </>
           )}
           <button type="button" class="btn s round tall" data-copy-link aria-label={t('复制链接')} title={t('复制链接')} data-done={t('已复制链接')}><Icon name="link" size={18} /></button>
@@ -176,25 +176,19 @@ const playable = rows.some((r) => r.line.sources);
   .song-hero { padding-top: 40px; padding-bottom: 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 48px; }
   .song-text { flex: 1 1 520px; min-width: 0; }
   .song-text .kick { margin-top: 18px; font-size: 12px; letter-spacing: 0.16em; }
-  .acc { color: var(--accent); }
   .song-text h1 { margin: 10px 0 0; font-size: 112px; font-weight: 600; line-height: 0.92; overflow-wrap: anywhere; }
   .aka { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
   .song-text .lead { margin: 18px 0 0; max-width: 520px; font-size: 16px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-  .btn.tall { height: 52px; }
-  .btn.round.tall { width: 52px; }
   .song-fan { flex: 0 1 450px; position: relative; height: 400px; min-width: 300px; }
   .song-fan .cap { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 12px; color: var(--muted); }
-  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
   .head-line .muted { font-size: 14px; }
-  .sec-title.small { font-size: 36px; margin-right: auto; }
   .line { position: relative; height: 84px; margin-top: 8px; }
   .axis { position: absolute; left: 0; right: 0; bottom: 27px; height: 1px; background: var(--line2); }
   .dot { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--bg); }
   .tick { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
   .cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px; margin-top: 48px; }
   .main { flex: 999 1 680px; min-width: 0; }
-  .scroll-x { overflow-x: auto; margin-top: 18px; }
+  .scroll-x { margin-top: 18px; }
   .rec { width: 100%; min-width: 640px; }
   .rec .n { width: 6%; padding-left: 16px; }
   .c-t { width: 30%; } .c-w { width: 40%; } .c-d { width: 13%; }
@@ -224,5 +218,10 @@ const playable = rows.some((r) => r.line.sources);
     .rec thead, .rec td:nth-child(4) { display: none; }
     .rec .in .muted { display: none; }
   }
-  @media (max-width: 560px) { .song-text h1 { font-size: 44px; } }
+  @media (max-width: 560px) {
+    .song-text h1 { font-size: 44px; }
+    .shuf { width: 52px; padding: 0; }
+    .shuf .lbl { display: none; }
+    .song-fan :global(.fan) { transform: scale(0.62); }
+  }
 </style>

@@ -6,8 +6,10 @@
 //   [data-queue]                a list of tracks; its [data-track] rows are the queue when one is played
 //   [data-track]='{…}'          a track: file, title, sub, album, cover, href, sources, exp
 //   [data-play]                 plays the track it is in (from there to the end of its list)
-//   [data-play-all="#sel"]      plays the list `sel` from the start
-//   [data-play-random]          plays a random track (/api/random)
+//   [data-play-all="#sel"]      plays the list `sel` from the start (or from a random track: data-order="shuffle")
+//   [data-play-url="/api/queue?…"]  plays a list the page does not carry (an era, a series, a song's recordings)
+//   [data-play-random]          plays a queue of random tracks (/api/random)
+//   [data-resume="n"]           继续收听 on the home page: 0 the list playing, 1–2 a list played before it
 //
 // What it does lives in scripts/player.ts; the texts it needs come with it (data-labels), in the page's language.
 // Its cover opens 正在播放 (#now-playing, scripts/now-playing.ts): the track at full size with its lyrics,
@@ -35,6 +37,7 @@ const labels = {
   failed: t('这一首无法播放，已跳到下一首'),
   slow: t('网络跟不上无损播放，已改为省流；可在播放版本中换回'),
   nothing: t('没有可以播放的曲目'),
+  offline: t('连接失败，请稍后再试'),
 };
 ---
 
@@ -152,7 +155,6 @@ const labels = {
     box-shadow: 0 -8px 28px rgb(0 0 0 / 0.18); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     font-size: 14px;
   }
-  .player[hidden] { display: none; }
   .player a { color: inherit; text-decoration: none; }
   .pl-now { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: center; min-width: 0; }
   .pl-cover-btn { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--blank); cursor: pointer; display: block; }
@@ -187,7 +189,6 @@ const labels = {
   .pl-quality.saver .pl-mode { color: var(--muted); }
   .pl-quality[aria-expanded='true'] { border-color: var(--accent); }
   .pl-qmenu { position: absolute; right: 16px; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); background: var(--rs); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); padding: 6px; z-index: 3; }
-  .pl-qmenu[hidden] { display: none; }
   .pl-qmenu .qm-head { color: var(--muted); font-size: 12px; padding: 6px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
   .pl-qmenu button { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; width: 100%; text-align: left; border: 0; background: none; color: var(--ink); padding: 8px 10px; border-radius: 7px; cursor: pointer; font: inherit; }
   .pl-qmenu button:hover:not(:disabled), .pl-qmenu button.on { background: var(--now); }
@@ -240,7 +241,6 @@ const labels = {
     opacity: 0; transform: translateY(28px); transition: opacity 0.26s ease, transform 0.34s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .np.on { opacity: 1; transform: none; }
-  .np[hidden] { display: none; }
   .np-bg {
     position: absolute; inset: 0; z-index: -1; overflow: hidden;
     background: radial-gradient(900px 640px at 18% 12%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%), radial-gradient(760px 560px at 88% 92%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%), var(--bg);
@@ -261,7 +261,6 @@ const labels = {
   .np-btn svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .np-info-btn { height: 40px; font-size: 14px; font-weight: 600; background: var(--fill); }
   .np-info { position: absolute; right: 0; top: calc(100% + 10px); z-index: 5; width: min(380px, calc(100vw - 32px)); max-height: min(60vh, 520px); overflow-y: auto; padding: 16px 18px; border-radius: 18px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); }
-  .np-info[hidden] { display: none; }
   .np-credits { display: grid; gap: 8px; font-size: 14px; color: var(--ink2); }
   .np-credits:empty { display: none; }
   .np-credits > div { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }

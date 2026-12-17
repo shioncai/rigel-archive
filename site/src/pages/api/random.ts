@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { json } from '../../lib/api';
 import { publicDb } from '../../lib/db';
-import { siteLangFromHeader, translator, type SiteLang } from '../../lib/i18n';
+import { apiLang, translator } from '../../lib/i18n';
 import { catalogueVersion } from '../../lib/public/cache';
 import { randomQueue } from '../../lib/public/catalog';
 import { publicUrls } from '../../lib/public/media';
@@ -16,8 +16,7 @@ const SLOTS = 4;
 
 /** A queue of random public tracks (首页 「随机播放」): /api/random?lang=<the page's html lang>. */
 export const GET: APIRoute = async ({ url, request, locals }) => {
-  const asked = (url.searchParams.get('lang') ?? '').toLowerCase();
-  const lang: SiteLang = asked.startsWith('ja') ? 'ja' : asked.startsWith('en') ? 'en' : asked.startsWith('zh') ? 'zh' : siteLangFromHeader(request.headers.get('accept-language'));
+  const lang = apiLang(url, request);
 
   const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
   const cf = locals.cfContext;

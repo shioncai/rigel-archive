@@ -9,13 +9,14 @@ export const SITE = {
   /** The circle's official site, linked from the footer and the about page. */
   official: 'https://rigeltheatre.com/',
   /**
-   * Where to ask for something to be taken down, or to reach the organizers; null = not decided yet. The address
-   * is Cloudflare Email Routing on the domain, forwarded to the organizers' own mailbox.
+   * Where to ask for something to be taken down, or to reach the organizers (Cloudflare Email Routing on the
+   * domain, forwarded to the organizers' own mailbox): the default until 公开站内容 → 站点信息 sets one
+   * (lib/site-settings.ts).
    */
   contact: 'contact@rigeltheatre.fans' as string | null,
   /**
-   * The circle's own accounts, as its official site links them (rigeltheatre.com, crawled 2026-11-28): the home
-   * page's 「官方账号」 and the about page.
+   * The circle's own accounts, as its official site links them (rigeltheatre.com, crawled 2026-11-28): the default
+   * for the home page's 「官方账号」 and the about page until 公开站内容 → 站点信息 lists others (lib/site-settings.ts).
    */
   accounts: [
     { id: 'site', label: 'rigeltheatre.com', href: 'https://rigeltheatre.com/' },

@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { publicDb } from '../lib/db';
 import { HTML_LANG, SITE_LANGS } from '../lib/i18n';
 import { pagesFor } from '../lib/public/paths';
+import { seriesOf } from '../lib/public/catalog';
 import { PUBLIC_RELEASE } from '../lib/public/rules';
 import { SITE } from '../lib/site';
 
@@ -22,7 +23,7 @@ export const GET: APIRoute = async ({ url }) => {
     database.prepare(`SELECT r.id, r.series FROM releases r WHERE ${PUBLIC_RELEASE} ORDER BY r.release_date DESC, r.id`).all<{ id: string; series: string | null }>(),
     database.prepare(`SELECT DISTINCT r.era_id AS id FROM releases r WHERE ${PUBLIC_RELEASE}`).all<{ id: string }>(),
   ]);
-  const series = [...new Set(results.map((r) => r.series?.trim()).filter((s): s is string => !!s && !/^(其他|other|なし|-)$/i.test(s)))];
+  const series = [...new Set(results.map((r) => seriesOf(r.series)).filter((s): s is string => !!s))];
   const pages: Page[] = [
     (p) => p.home, (p) => p.works(), (p) => p.songs(), (p) => p.timeline(), (p) => p.games, (p) => p.archive(), (p) => p.museum, (p) => p.about,
     ...eras.map((e): Page => (p) => p.era(e.id)),

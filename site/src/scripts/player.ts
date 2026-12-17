@@ -733,7 +733,7 @@ function setUp(root: HTMLElement) {
   };
   const itemsIn = (list: Element | null) => (list ? Array.from(list.querySelectorAll('[data-track]')) : []);
 
-  document.addEventListener('click', async (e) => {
+  document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const play = target.closest<HTMLElement>('[data-play]');
     if (play) {
@@ -757,18 +757,11 @@ function setUp(root: HTMLElement) {
     // A list the page does not carry itself (a whole era, a series): asked for from /api/queue.
     const remote = target.closest<HTMLElement>('[data-play-url]');
     if (remote) {
-      remote.setAttribute('aria-busy', 'true');
-      try {
-        const sep = remote.dataset.playUrl!.includes('?') ? '&' : '?';
-        const res = await fetch(`${remote.dataset.playUrl}${sep}lang=${encodeURIComponent(document.documentElement.lang)}`, { headers: { accept: 'application/json' } });
-        const items = res.ok ? ((await res.json()) as Item[]) : [];
-        if (remote.dataset.order) state.shuffle = remote.dataset.order === 'shuffle';
-        if (items.length) playList(items, state.shuffle ? Math.floor(Math.random() * items.length) : 0);
-        else toast(L.nothing);
-      } finally {
-        remote.removeAttribute('aria-busy');
-      }
-      return;
+      const order = remote.dataset.order;
+      return void playFrom(remote, remote.dataset.playUrl!, () => {
+        if (order) state.shuffle = order === 'shuffle';
+        return state.shuffle;
+      });
     }
     // 继续收听 (the home page): what this browser was playing (0), or a list played before it (1, 2 …), from
     // where it stopped.
@@ -786,19 +779,30 @@ function setUp(root: HTMLElement) {
       playList(entry.queue, 0, entry.time);
       return;
     }
+    // A queue of random tracks, played from its first.
     const random = target.closest<HTMLElement>('[data-play-random]');
-    if (random) {
-      random.setAttribute('aria-busy', 'true');
-      try {
-        const res = await fetch(`/api/random?lang=${encodeURIComponent(document.documentElement.lang)}`, { headers: { accept: 'application/json' } });
-        const items = res.ok ? ((await res.json()) as Item[]) : [];
-        if (items.length) playList(items, 0);
-        else toast(L.nothing);
-      } finally {
-        random.removeAttribute('aria-busy');
-      }
-    }
+    if (random) void playFrom(random, '/api/random', () => false);
   });
+
+  /**
+   * Ask for a list (/api/queue, /api/random) and play it, from a random track when `shuffled()` says so. The button
+   * is busy meanwhile, and a second click on it is ignored; a failed request is said in the toast.
+   */
+  async function playFrom(button: HTMLElement, url: string, shuffled: () => boolean) {
+    if (button.getAttribute('aria-busy') === 'true') return;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}lang=${encodeURIComponent(document.documentElement.lang)}`, { headers: { accept: 'application/json' } });
+      if (!res.ok) throw new Error(String(res.status));
+      const items = (await res.json()) as Item[];
+      if (!items.length) return toast(L.nothing);
+      playList(items, shuffled() ? Math.floor(Math.random() * items.length) : 0);
+    } catch {
+      toast(L.offline);
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
+  }
 
   // The public site swaps pages in place: mark the playing track on each new page.
   document.addEventListener('astro:page-load', highlight);

@@ -1,4 +1,4 @@
-// 搜索 (设计文档「公开站方案 · 2026-12 改版」): songs, recordings, works and the 资料库's files, by their titles in
+// 搜索 (设计文档「公开站方案 · 页面与网址」): songs, recordings, works and the 资料库's files, by their titles in
 // any language, case and accents aside — «aventyr» finds Äventyr, «erdelaten» Erdelåten. The catalogue is small
 // (some thousand titles), so the titles are read and compared here rather than indexed in the database; the
 // page is kept at the edge per query like every public page.
