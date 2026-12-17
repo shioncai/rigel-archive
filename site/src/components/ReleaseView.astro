@@ -282,7 +282,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .release .thumbs button { border: 2px solid transparent; padding: 0; border-radius: 8px; background: none; cursor: pointer; }
   .release .thumbs button.on { border-color: var(--accent); }
   .release .thumbs img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; display: block; }
-  .rv-text { flex: 1 1 520px; min-width: 0; }
+  .rv-text { flex: 1 1 0; min-width: 0; }
   .rv-kick { margin-top: 18px; font-size: 12px; letter-spacing: 0.16em; color: var(--accent); }
   .rv-text h1 { margin: 10px 0 0; font-size: 96px; font-weight: 600; line-height: 0.92; letter-spacing: -0.01em; overflow-wrap: anywhere; }
   .rv-sub { margin-top: 6px; font-size: 34px; font-style: italic; font-weight: 500; color: var(--ink2); line-height: 1.2; }
@@ -301,9 +301,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .rv-menu a:hover { background: var(--fill); }
   .rv-menu a[aria-current] { background: var(--fill2); }
   .rv-menu img, .rv-blank { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--fill); }
-  .rv-text { flex: 1; min-width: 0; display: grid; }
-  .rv-text b { font-size: 14px; overflow-wrap: anywhere; }
-  .rv-text span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .rv-menu .rv-text { flex: 1; min-width: 0; display: grid; }
+  .rv-menu .rv-text b { font-size: 14px; overflow-wrap: anywhere; }
+  .rv-menu .rv-text span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .rv-check { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   .acc { color: var(--accent); }
 
@@ -385,6 +385,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
   @media (max-width: 900px) {
     .rv-hero { padding-top: 16px; padding-bottom: 32px; gap: 24px; }
     .rv-art { flex: 1 1 100%; min-width: 0; max-width: 340px; margin: 0 auto; }
+    .rv-text { flex-basis: 100%; }
     .rv-text h1 { font-size: 52px; }
     .rv-sub { font-size: 24px; }
     .tracks { min-width: 0; }
