@@ -1,0 +1,57 @@
+---
+// 作品叠放: several covers at once (设计文档「外观 · 作品叠放」).
+//   fan     covers turned about a point below them, like cards in a hand; with `front`, the first is set apart
+//           in front, larger (the home page's newest works)
+//   spread  small covers side by side, slightly turned (tiles, the eras, the 年表's years)
+interface Props {
+  covers: (string | null)[];
+  mode?: 'fan' | 'spread';
+  size: number; // px
+  step?: number; // degrees between neighbours
+  /** fan: where the covers turn about, as transform-origin */
+  pivot?: string;
+  /** spread: px between neighbours' left edges */
+  gap?: number;
+  front?: boolean;
+  width?: number;
+  height?: number;
+  class?: string;
+  style?: string;
+}
+const { covers, mode = 'fan', size, step = 6.5, pivot = '50% 180%', gap = 40, front = false, width, height, class: cls, style } = Astro.props;
+const list = covers.length ? covers : [null];
+const n = list.length;
+const items = list.map((src, i) => {
+  if (mode === 'spread') {
+    const mid = (n - 1) / 2;
+    const rot = (i - mid) * step;
+    const top = Math.abs(i - mid) * (size * 0.09);
+    return { src, style: `left: ${i * gap}px; top: ${top}px; width: ${size}px; height: ${size}px; transform: rotate(${rot.toFixed(1)}deg)`, z: i };
+  }
+  if (front && i === 0) {
+    const big = Math.round(size * 1.15);
+    return { src, style: `left: ${Math.round((size - big) / 2)}px; top: ${-Math.round(size * 0.15)}px; width: ${big}px; height: ${big}px; box-shadow: var(--sh2), 0 0 0 1px var(--line)`, z: n + 1 };
+  }
+  // Behind the front one: alternately left and right, further out and fainter.
+  const k = front ? i : i - (n - 1) / 2;
+  const side = front ? (i % 2 === 1 ? -1 : 1) * Math.ceil(i / 2) : k;
+  const rot = side * step;
+  const opacity = front ? (Math.ceil(i / 2) === 1 ? 0.84 : 0.55) : 1;
+  return { src, style: `left: 0; top: 0; width: ${size}px; height: ${size}px; transform-origin: ${pivot}; transform: rotate(${rot.toFixed(1)}deg); opacity: ${opacity}`, z: front ? n - Math.ceil(i / 2) : i };
+});
+const w = width ?? (mode === 'spread' ? (n - 1) * gap + size : size);
+const h = height ?? Math.round(size * (mode === 'spread' ? 1.2 : 1));
+---
+
+<span class:list={['fan', cls]} style={`width: ${w}px; height: ${h}px; ${style ?? ''}`} aria-hidden="true">
+  {items.sort((a, b) => a.z - b.z).map((it) => (
+    <span class="fan-c" style={it.style}>{it.src ? <img src={it.src} alt="" loading="lazy" decoding="async" /> : <span class="fan-none"></span>}</span>
+  ))}
+</span>
+
+<style>
+  .fan { display: block; position: relative; flex: none; }
+  .fan-c { position: absolute; display: block; border-radius: 10px; overflow: hidden; box-shadow: var(--sh1); background: var(--fill2); }
+  .fan-c img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .fan-none { display: block; width: 100%; height: 100%; background: linear-gradient(150deg, var(--fill2), var(--card)); box-shadow: inset 0 0 0 1px var(--line2); }
+</style>

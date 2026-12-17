@@ -1,0 +1,28 @@
+---
+// The site's mark (icons-v2/brand-mark.svg): a record sleeve with the disc showing, an angel's wing cut out of it
+// and a loose feather drifting below, in the colour of the text around it. `id` keeps its masks apart when a page
+// shows it twice.
+interface Props { id: string; class?: string }
+const { id, class: cls } = Astro.props;
+const wing = 'M -15.5 11.0 C -18.5 0.0 -11.5 -12.5 6.8 -18.2 C 14.2 -20.5 19.2 -16.8 17.2 -11.4 C 15.6 -6.6 10.2 -3.6 5.0 -2.6 C 11.2 -2.0 14.0 1.4 12.0 5.2 C 10.0 8.8 4.8 9.6 0.2 9.0 C 4.6 10.6 5.6 13.6 2.4 15.8 C -1.8 18.4 -11.8 16.4 -15.5 11.0 Z';
+const plume = 'M 8.5 17.5 C 11.2 14.8 15.0 13.8 16.8 14.8 C 16.2 17.0 13.2 19.4 9.5 19.2 C 8.4 19.1 8.0 18.0 8.5 17.5 Z';
+---
+
+<svg class={cls} viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+  <defs>
+    <mask id={`${id}-disc`} maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect width="128" height="128" fill="#fff" />
+      <circle cx="84" cy="64" r="10.5" fill="#000" />
+      <rect x="8" y="24" width="80" height="80" rx="16" fill="#000" />
+    </mask>
+    <mask id={`${id}-wing`} maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect width="128" height="128" fill="#fff" />
+      <g transform="translate(48 63) scale(1.24)">
+        <path d={wing} fill="#000" />
+        <path d={plume} fill="#000" opacity="0.72" />
+      </g>
+    </mask>
+  </defs>
+  <circle cx="84" cy="64" r="36" fill="currentColor" opacity="0.42" mask={`url(#${id}-disc)`} />
+  <rect x="8" y="24" width="80" height="80" rx="16" fill="currentColor" mask={`url(#${id}-wing)`} />
+</svg>

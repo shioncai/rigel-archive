@@ -1,0 +1,190 @@
+---
+// 搜索 (设计文档「公开站方案 · 2026-12 改版」): songs, recordings, works and the 资料库's files, by their titles in any
+// language, case and accents aside (lib/public/search.ts); matches marked. ?type= shows one kind of result.
+import Site from '../../layouts/Site.astro';
+import Cover from '../../components/site/Cover.astro';
+import Icon from '../../components/site/Icon.astro';
+import { publicDb } from '../../lib/db';
+import { isSiteLang } from '../../lib/i18n';
+import { playItem, publicWorks } from '../../lib/public/catalog';
+import { NO_MEDIA, publicUrls } from '../../lib/public/media';
+import { pagesFor } from '../../lib/public/paths';
+import { marked, search } from '../../lib/public/search';
+import { ARCHIVE_LABELS, type ArchiveKind } from '../../lib/public/archive';
+import { SITE } from '../../lib/site';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const pages = pagesFor(lang);
+const database = publicDb();
+const ctx = { t, lang, urls: (await publicUrls()) ?? NO_MEDIA };
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const TYPES = ['songs', 'recordings', 'works', 'files'] as const;
+type Type = (typeof TYPES)[number];
+const type = TYPES.includes(Astro.url.searchParams.get('type') as Type) ? (Astro.url.searchParams.get('type') as Type) : null;
+const works = await publicWorks(database, ctx);
+const result = q ? await search(database, ctx, q, works) : { songs: [], recordings: [], works: [], files: [] };
+const byId = new Map(works.map((w) => [w.id, w]));
+const counts: Record<Type, number> = { songs: result.songs.length, recordings: result.recordings.length, works: result.works.length, files: result.files.length };
+const total = Object.values(counts).reduce((a, b) => a + b, 0);
+const LABEL: Record<Type, string> = { songs: t('乐曲'), recordings: t('录音'), works: t('作品'), files: t('资料') };
+const show = (k: Type) => (!type || type === k) && counts[k] > 0;
+const kindName = (k: string) => (k in ARCHIVE_LABELS ? t(ARCHIVE_LABELS[k as ArchiveKind].name) : k);
+---
+
+<Site title={q ? t('搜索：{q}', { q }) : t('搜索')} section={undefined} q={q} description={t('搜索作品、乐曲、编号与资料。')}>
+  <section class="top">
+    <div class="wrap s-head">
+      <form method="get" action={pages.search()} role="search" class="big-search">
+        <label>
+          <Icon name="search" size={24} />
+          <span class="sr">{t('搜索')}</span>
+          <input type="search" name="q" value={q} autofocus={!q} placeholder={t('搜索作品、乐曲、编号')} autocomplete="off" maxlength="100" />
+          {q && <a class="ib" href={pages.search()} aria-label={t('清除')}><Icon name="close" size={18} /></a>}
+        </label>
+        {type && <input type="hidden" name="type" value={type} />}
+      </form>
+      {q && (
+        <nav class="chips" aria-label={t('结果类型')}>
+          <a class="fc" href={pages.search(q)} aria-current={!type ? 'true' : undefined}>{t('全部')} <span class="n">{total}</span></a>
+          {TYPES.map((k) => <a class="fc" href={pages.search(q, { type: k })} aria-current={type === k ? 'true' : undefined}>{LABEL[k]} <span class="n">{counts[k]}</span></a>)}
+        </nav>
+      )}
+    </div>
+  </section>
+
+  <div class="wrap results">
+    {q && total === 0 && <p class="empty">{t('没有找到「{q}」。换个写法试试，或者去作品库浏览。', { q })}</p>}
+    {q && total > 0 && type && counts[type] === 0 && <p class="empty">{t('这一类没有结果。')}</p>}
+
+    {show('songs') && (
+      <section>
+        <h2 class="sec-title small">{t('乐曲')}</h2>
+        <div class="song-hits">
+          {result.songs.map((s) => {
+            const covers = s.works.map((id) => byId.get(id)?.cover).filter(Boolean).slice(0, 4) as string[];
+            return (
+              <a class="tile song-hit" href={pages.song(s.id)}>
+                {covers.length > 0 && (
+                  <span class="mini" aria-hidden="true" style={`width: ${72 + (covers.length - 1) * 29}px`}>
+                    {covers.map((c, i) => <img src={c} alt="" loading="lazy" style={`left: ${i * 29}px; transform: rotate(${(i - (covers.length - 1) / 2) * 6}deg)`} />)}
+                  </span>
+                )}
+                <span class="sh-t">
+                  <span class="kick">{t('乐曲 · {n} 个录音', { n: s.recordings })}</span>
+                  <span class="serif sh-title">{marked(s.title, q).map((p) => (p.hit ? <mark>{p.text}</mark> : p.text))}</span>
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      </section>
+    )}
+
+    {show('recordings') && (
+      <section>
+        <div class="head-line"><h2 class="sec-title small">{t('录音')}</h2><span class="mono muted">{t('{n} 条 · 按发表时间', { n: counts.recordings })}</span></div>
+        <ul class="rec-hits" data-queue>
+          {result.recordings.map(({ line: l, date }) => (
+            <li class="row rh" data-track={l.sources ? JSON.stringify(playItem(l)) : undefined} data-file={l.file ?? undefined}>
+              {l.sources ? <button type="button" class="rh-play" data-play aria-label={t('播放 {title}', { title: l.title })}><Icon name="play" size={14} class="i-play" /><Icon name="pause" size={14} class="i-pause" /></button> : <span class="rh-play off" aria-hidden="true"><Icon name="play" size={14} /></span>}
+              <a class="rh-t" href={l.href}>{marked(l.title, q).map((p) => (p.hit ? <mark>{p.text}</mark> : p.text))}</a>
+              <span class="rh-w">{l.release.id === SITE.gamesRelease ? `${l.edition.name} · ${t('音游收录')}` : l.release.title}</span>
+              <span class="mono rh-d">{date ?? ''}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+
+    {show('works') && (
+      <section>
+        <h2 class="sec-title small">{t('作品')}</h2>
+        <div class="work-hits">
+          {result.works.map((w) => (
+            <a class="row wh" href={pages.work(w.id)}>
+              <Cover src={w.cover} title={w.title} size={64} class="wh-cv" />
+              <span class="wh-t">
+                <b>{marked(w.title, q).map((p) => (p.hit ? <mark>{p.text}</mark> : p.text))}</b>
+                <span class="mono muted">{[w.catalog ? marked(w.catalog, q).map((p) => (p.hit ? <mark>{p.text}</mark> : p.text)) : null, w.date, w.form].filter(Boolean).map((x, i) => <>{i > 0 && ' · '}{x}</>)}</span>
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+    )}
+
+    {show('files') && (
+      <section>
+        <h2 class="sec-title small">{t('资料')}</h2>
+        <ul class="file-hits">
+          {result.files.map((f) => (
+            <li class="row fh">
+              <span class="mono pill">{kindName(f.kind)}</span>
+              <span class="fh-t">{marked(f.name, q).map((p) => (p.hit ? <mark>{p.text}</mark> : p.text))}</span>
+              <a class="fh-w muted" href={pages.work(f.work.id)}>{f.work.title}</a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+  </div>
+</Site>
+
+<style>
+  .s-head { padding-top: 44px; padding-bottom: 8px; }
+  .big-search label { display: flex; align-items: center; gap: 14px; height: 72px; padding: 0 12px 0 26px; border-radius: 999px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--line2); color: var(--muted); }
+  .big-search label:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+  .big-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 26px; font-weight: 600; }
+  .big-search input::-webkit-search-cancel-button { display: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+  .results { padding-top: 28px; display: grid; gap: 48px; }
+  .sec-title.small { font-size: 36px; margin-right: auto; }
+  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+  .head-line .mono { font-size: 12px; }
+  mark { background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .song-hits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; margin-top: 18px; }
+  .song-hit { display: flex; align-items: center; gap: 22px; padding: 20px 24px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .mini { position: relative; display: block; flex: none; height: 87px; }
+  .mini img { position: absolute; top: 8px; width: 72px; height: 72px; border-radius: 8px; object-fit: cover; box-shadow: var(--sh3); }
+  .sh-t { display: grid; gap: 2px; min-width: 0; }
+  .sh-title { font-size: 30px; font-weight: 600; line-height: 1.1; overflow-wrap: anywhere; }
+  .rec-hits, .file-hits { list-style: none; margin: 14px -12px 0; padding: 0; }
+  .rh { display: grid; grid-template-columns: 40px minmax(0, 1.3fr) minmax(0, 1.4fr) 110px; align-items: center; gap: 14px; min-height: 52px; padding: 0 12px; border-radius: 10px; }
+  .rh.now { background: var(--fill2); }
+  .rh-play { width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
+  .rh-play:hover, .rh.now .rh-play { color: var(--accent); }
+  .rh-play.off { opacity: 0.35; cursor: default; }
+  .rh-play :global(.i-pause), .rh:global(.playing) .rh-play :global(.i-play) { display: none; }
+  .rh:global(.playing) .rh-play :global(.i-pause) { display: block; }
+  .rh-t { font-weight: 600; overflow-wrap: anywhere; }
+  .rh-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .rh-w { font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
+  .rh-d { font-size: 12px; color: var(--muted); text-align: right; }
+  .work-hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 4px 16px; margin: 14px -12px 0; }
+  .wh { display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 12px; }
+  .wh :global(.wh-cv) { width: 64px; flex: none; border-radius: 8px; box-shadow: none; }
+  .wh :global(.wh-cv .none b) { font-size: 9px; }
+  .wh :global(.wh-cv .none i) { display: none; }
+  .wh-t { display: grid; gap: 2px; min-width: 0; }
+  .wh-t b { font-weight: 700; overflow-wrap: anywhere; }
+  .wh-t .mono { font-size: 12px; }
+  .fh { display: grid; grid-template-columns: 110px minmax(0, 1.6fr) minmax(0, 1fr); align-items: center; gap: 14px; min-height: 48px; padding: 0 12px; border-radius: 10px; }
+  .pill { justify-self: start; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--fill); color: var(--ink2); white-space: nowrap; }
+  .fh-t { font-weight: 600; overflow-wrap: anywhere; }
+  .fh-w { font-size: 13px; overflow-wrap: anywhere; }
+  .fh-w:hover { color: var(--ink); }
+  @media (max-width: 900px) {
+    .s-head { padding-top: 20px; }
+    .big-search label { height: 56px; padding-left: 18px; }
+    .big-search input { font-size: 19px; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; margin: 20px -20px 0; padding: 0 20px; scrollbar-width: none; }
+    .rh { grid-template-columns: 34px minmax(0, 1fr); padding: 8px 12px; }
+    .rh-w { grid-column: 2; font-size: 12px; margin-top: -10px; }
+    .rh-d { display: none; }
+    .fh { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px 12px; }
+    .song-hit { padding: 16px; gap: 14px; }
+    .mini { display: none; }
+    .sh-title { font-size: 24px; }
+  }
+</style>

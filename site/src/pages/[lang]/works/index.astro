@@ -1,14 +1,18 @@
 ---
-// 作品库 (设计文档「公开站方案 · 页面与网址」): every published work, as a grid of covers or a timeline by
-// year, narrowed by name (名义), form, series and year. Filters are plain links and a GET form, so the page
-// works without scripts and every view has its own address.
+// 作品库 (设计文档「公开站方案 · 2026-12 改版」): every published work, by year, seven to a row; narrowed by 形式,
+// 名义, series and whether it can be played; newest or oldest first or by title; as covers or a list. Works with
+// several editions show cards stacked behind the cover. Older years wait behind a button. The filters are plain
+// links, so every view has its own address and works without scripts.
 import Site from '../../../layouts/Site.astro';
+import Cover from '../../../components/site/Cover.astro';
+import Icon from '../../../components/site/Icon.astro';
+import Sky from '../../../components/site/Sky.astro';
 import WorkCard from '../../../components/site/WorkCard.astro';
 import { publicDb } from '../../../lib/db';
 import { isSiteLang } from '../../../lib/i18n';
-import { publicEras, publicWorks } from '../../../lib/public/catalog';
+import { filterWorks, publicEras, publicWorks, type Work, type WorkFilter } from '../../../lib/public/catalog';
 import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
-import { pagesFor } from '../../../lib/public/paths';
+import { pagesFor, query } from '../../../lib/public/paths';
 
 if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
 const { t, lang } = Astro.locals;
@@ -18,124 +22,224 @@ const [all, eras] = await Promise.all([publicWorks(database, { t, lang, urls }),
 const pages = pagesFor(lang);
 
 const q = Astro.url.searchParams;
-const view = q.get('view') === 'timeline' ? 'timeline' : 'grid';
-const era = eras.some((e) => e.id === q.get('era')) ? q.get('era') : null;
-const form = q.get('form') || null;
-const series = q.get('series') || null;
-const year = /^\d{4}$/.test(q.get('year') ?? '') ? q.get('year') : null;
-const works = all.filter((w) => (!era || w.eraId === era) && (!form || w.formId === form) && (!series || w.series === series) && (!year || w.year === year));
-
-const forms = [...new Map(all.filter((w) => w.formId).map((w) => [w.formId!, w.form])).entries()];
+const here = {
+  era: eras.some((e) => e.id === q.get('era')) ? q.get('era') : null,
+  form: q.get('form') || null,
+  series: q.get('series') || null,
+  year: /^\d{4}$/.test(q.get('year') ?? '') ? q.get('year') : null,
+  playable: q.get('playable') === '1' ? '1' : null,
+  sort: q.get('sort') === 'old' || q.get('sort') === 'title' ? q.get('sort') : null,
+  view: q.get('view') === 'list' ? 'list' : null,
+};
+const filter: WorkFilter = { ...here, playable: !!here.playable };
+const link = (change: Partial<typeof here>) => pages.works({ ...here, ...change });
+const works = filterWorks(all, filter);
+const sorted = here.sort === 'title'
+  ? [...works].sort((a, b) => a.title.localeCompare(b.title, lang))
+  : here.sort === 'old' ? [...works].reverse() : works;
+// Each facet counts the works the other filters leave.
+const facet = (key: keyof WorkFilter) => filterWorks(all, { ...filter, [key]: key === 'playable' ? false : null });
+const forms = [...new Map(all.filter((w) => w.formId).map((w) => [w.formId!, w.form])).entries()]
+  .map(([id, label]) => ({ id, label, n: facet('form').filter((w) => w.formId === id).length }))
+  .filter((f) => f.n > 0 || here.form === f.id)
+  .sort((a, b) => b.n - a.n);
+const eraChips = eras.map((e) => ({ ...e, n: facet('era').filter((w) => w.eraId === e.id).length })).filter((e) => e.n > 0 || here.era === e.id);
 const seriesList = [...new Set(all.map((w) => w.series).filter((s): s is string => !!s))].sort();
 const years = [...new Set(all.map((w) => w.year).filter((y): y is string => !!y))].sort().reverse();
-const here = { era, form, series, year, view: view === 'grid' ? null : view };
-const link = (change: Partial<typeof here>) => pages.works({ ...here, ...change });
-const byYear = [...new Set(works.map((w) => w.year ?? ''))].map((y) => ({ year: y, works: works.filter((w) => (w.year ?? '') === y) }));
-const filtered = !!(era || form || series || year);
+const allYears = years.length ? `${years.at(-1)} — ${years[0]}` : '';
+
+// Groups by year (none when sorted by title); years after the first ~50 works wait behind a button.
+const groups: { year: string; works: Work[] }[] = here.sort === 'title'
+  ? [{ year: '', works: sorted }]
+  : [...new Set(sorted.map((w) => w.year ?? ''))].map((y) => ({ year: y, works: sorted.filter((w) => (w.year ?? '') === y) }));
+let shown = 0;
+let cut = groups.length;
+for (const [i, g] of groups.entries()) {
+  if (shown >= 48 && i > 0 && !here.year) { cut = i; break; }
+  shown += g.works.length;
+}
+const later = groups.slice(cut);
+const laterCount = later.reduce((n, g) => n + g.works.length, 0);
+const yearCount = (y: string) => works.filter((w) => (w.year ?? '') === y).length;
+const filtered = !!(here.era || here.form || here.series || here.year || here.playable);
+const queueUrl = `/api/queue${query({ works: '1', era: here.era, form: here.form, series: here.series, year: here.year, playable: here.playable })}`;
+const seriesName = (s: string) => s.replace(/\s*\/\s*/g, ' · ');
+const meta = (w: Work) => [w.form, w.tracks ? t('{n} 首', { n: w.tracks }) : null].filter(Boolean).join(' · ');
 ---
 
 <Site title={t('作品')} section="works" description={t('Rigël Theatre 各个名义下的全部作品：专辑、单曲、DEMO 与网络发表。')}>
-  <div class="page">
-    <h1>{t('作品')}</h1>
-    <p class="lead">{filtered ? t('{n} 个作品符合条件（共 {total} 个）', { n: works.length, total: all.length }) : t('共 {n} 个作品', { n: all.length })}</p>
-
-    <div class="filters">
-      <nav class="chips" aria-label={t('名义')}>
-        <a href={link({ era: null })} aria-current={!era ? 'true' : undefined}>{t('全部名义')}</a>
-        {eras.filter((e) => e.works > 0).map((e) => <a href={link({ era: e.id })} aria-current={era === e.id ? 'true' : undefined}>{e.name}</a>)}
-      </nav>
-      <form method="get" class="selects" data-auto-submit>
-        {era && <input type="hidden" name="era" value={era} />}
-        {view !== 'grid' && <input type="hidden" name="view" value={view} />}
-        <label>
-          <span class="sr-only">{t('形式')}</span>
-          <select name="form">
-            <option value="">{t('全部形式')}</option>
-            {forms.map(([id, label]) => <option value={id} selected={form === id}>{label}</option>)}
-          </select>
-        </label>
-        {seriesList.length > 0 && (
-          <label>
-            <span class="sr-only">{t('系列')}</span>
-            <select name="series">
-              <option value="">{t('全部系列')}</option>
-              {seriesList.map((s) => <option value={s} selected={series === s}>{s}</option>)}
+  <section class="top">
+    <Sky name="cassiopeia" />
+    <div class="wrap lib-head">
+      <div>
+        <h1 class="pg-title">{t('作品')}</h1>
+        <div class="mono count">{filtered ? t('{n} 个作品符合条件（共 {total} 个）', { n: works.length, total: all.length }) : [t('{n} 个作品', { n: all.length }), allYears].filter(Boolean).join(' · ')}</div>
+      </div>
+      <div class="tools">
+        {works.some((w) => w.playable) && (
+          <button type="button" class="btn p" data-play-url={queueUrl} data-order="shuffle"><Icon name="shuffle" size={17} />{t('随机播放')}</button>
+        )}
+        <form method="get" class="sorter" data-auto-submit action={pages.works()}>
+          {Object.entries(here).filter(([k, v]) => v && k !== 'sort').map(([k, v]) => <input type="hidden" name={k} value={v!} />)}
+          <label><span class="muted">{t('排序')}</span>
+            <select name="sort">
+              <option value="" selected={!here.sort}>{t('发行日期（新→旧）')}</option>
+              <option value="old" selected={here.sort === 'old'}>{t('发行日期（旧→新）')}</option>
+              <option value="title" selected={here.sort === 'title'}>{t('标题')}</option>
             </select>
           </label>
-        )}
-        <label>
-          <span class="sr-only">{t('年份')}</span>
-          <select name="year">
-            <option value="">{t('全部年份')}</option>
-            {years.map((y) => <option value={y} selected={year === y}>{y}</option>)}
-          </select>
-        </label>
-        <noscript><button class="button" type="submit">{t('筛选')}</button></noscript>
-      </form>
-      <div class="views" role="group" aria-label={t('显示方式')}>
-        <a href={link({ view: null })} aria-current={view === 'grid' ? 'true' : undefined}>{t('网格')}</a>
-        <a href={link({ view: 'timeline' })} aria-current={view === 'timeline' ? 'true' : undefined}>{t('年表')}</a>
+          <noscript><button class="fc" type="submit">{t('排序')}</button></noscript>
+        </form>
+        <div class="views" role="group" aria-label={t('显示方式')}>
+          <a href={link({ view: null })} aria-current={!here.view ? 'true' : undefined} aria-label={t('平铺')} title={t('平铺')}><Icon name="grid" /></a>
+          <a href={link({ view: 'list' })} aria-current={here.view ? 'true' : undefined} aria-label={t('列表')} title={t('列表')}><Icon name="list" stroke={2.2} /></a>
+        </div>
       </div>
     </div>
+  </section>
 
+  <div class="wrap">
+    <div class="filters">
+      <nav class="chips" aria-label={t('形式')}>
+        <span class="mono label">{t('形式')}</span>
+        <a class="fc" href={link({ form: null })} aria-current={!here.form ? 'true' : undefined}>{t('全部')} <span class="n">{facet('form').length}</span></a>
+        {forms.map((f) => <a class="fc" href={link({ form: f.id })} aria-current={here.form === f.id ? 'true' : undefined}>{f.label} <span class="n">{f.n}</span></a>)}
+      </nav>
+      <nav class="chips" aria-label={t('名义')}>
+        <span class="mono label">{t('名义')}</span>
+        <a class="fc" href={link({ era: null })} aria-current={!here.era ? 'true' : undefined}>{t('全部')}</a>
+        {eraChips.map((e) => <a class="fc" href={link({ era: e.id })} aria-current={here.era === e.id ? 'true' : undefined}>{e.name} <span class="n">{e.n}</span></a>)}
+        <span class="sep" aria-hidden="true"></span>
+        {seriesList.length > 0 && (
+          <details class="menu">
+            <summary class:list={['fc', 'o']} aria-current={here.series ? 'true' : undefined}>{here.series ? seriesName(here.series) : t('系列')} <Icon name="chevron" size={12} stroke={2.4} /></summary>
+            <div class="menu-list">
+              <a href={link({ series: null })} aria-current={!here.series ? 'true' : undefined}>{t('全部系列')}</a>
+              {seriesList.map((s) => <a href={link({ series: s })} aria-current={here.series === s ? 'true' : undefined}>{seriesName(s)}</a>)}
+            </div>
+          </details>
+        )}
+        <a class="fc o" href={link({ playable: here.playable ? null : '1' })} aria-current={here.playable ? 'true' : undefined}>{t('只看可播放')}</a>
+        {here.year && <a class="fc o" href={link({ year: null })} aria-current="true">{here.year} ×</a>}
+        <span class="mono legend">{t('封面后叠着卡片 = 收录了多个版本')}</span>
+      </nav>
+    </div>
+  </div>
+
+  {here.sort !== 'title' && !here.year && years.length > 1 && (
+    <nav class="years" aria-label={t('年份')}>
+      <div class="wrap years-in">
+        <a class="yr" href="#top-of-list" aria-current="true">{t('全部年份')}</a>
+        {years.filter((y) => yearCount(y) > 0).map((y) => <a class="yr mono" href={`#y${y}`} data-year-link={y}>{y}<span>{yearCount(y)}</span></a>)}
+        {yearCount('') > 0 && <a class="yr" href="#y-none" data-year-link="none">{t('无日期')}<span class="mono">{yearCount('')}</span></a>}
+      </div>
+    </nav>
+  )}
+
+  <div class="wrap" id="top-of-list">
     {works.length === 0 ? (
-      <p class="muted empty">{all.length ? t('没有符合条件的作品。') : t('作品正在整理中，整理好的作品会陆续公开。')}</p>
-    ) : view === 'grid' ? (
-      <div class="works-grid">{works.map((w) => <WorkCard work={w} />)}</div>
+      <p class="empty">{all.length ? t('没有符合条件的作品。') : t('作品正在整理中，整理好的作品会陆续公开。')}</p>
+    ) : here.view ? (
+      <table class="tl works-list">
+        <thead><tr><th scope="col" style="width: 52%">{t('作品')}</th><th scope="col">{t('编号')}</th><th scope="col">{t('发行日')}</th><th scope="col">{t('形式')}</th><th scope="col" class="num">{t('曲目')}</th></tr></thead>
+        <tbody>
+          {sorted.map((w) => (
+            <tr>
+              <th scope="row"><a class="wl" href={pages.work(w.id)}><Cover src={w.cover} title={w.title} size={48} class="thumb" /><span><b>{w.title}</b>{w.subtitle && <span class="muted">{w.subtitle}</span>}</span></a></th>
+              <td class="mono muted small">{w.catalog ?? ''}</td>
+              <td class="mono muted small">{w.date ?? ''}</td>
+              <td class="small">{w.form}{w.editions > 1 && <span class="muted"> · {t('{n} 个版本', { n: w.editions })}</span>}</td>
+              <td class="num">{w.tracks ?? ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     ) : (
-      <div class="timeline">
-        {byYear.map((g) => (
-          <section>
-            <h2 class="year">{g.year || t('年份不详')}</h2>
-            <ol>
-              {g.works.map((w) => (
-                <li>
-                  <a href={pages.work(w.id)}>
-                    <span class="thumb">{w.cover ? <img src={w.cover} alt="" loading="lazy" decoding="async" width="56" height="56" /> : <span aria-hidden="true">◆</span>}</span>
-                    <span class="date">{w.date && w.date.length > 4 ? w.date.slice(5) : ''}</span>
-                    <span class="what">
-                      <span class="name">{w.title}</span>
-                      {w.subtitle && <span class="sub">{w.subtitle}</span>}
-                    </span>
-                    <span class="facts">{[w.catalog, w.form, w.era].filter(Boolean).join(' · ')}</span>
-                  </a>
-                </li>
-              ))}
-            </ol>
+      <>
+        {groups.map((g, i) => (
+          <section class:list={['year-group', { later: i >= cut }]} id={g.year ? `y${g.year}` : here.sort === 'title' ? undefined : 'y-none'} hidden={i >= cut}>
+            {here.sort !== 'title' && (
+              <div class="yh"><h2 class="serif">{g.year || t('年份不详')}</h2><span class="mono">{t('{n} 个作品', { n: g.works.length })}</span><span class="rule" aria-hidden="true"></span></div>
+            )}
+            <div class="grid">{g.works.map((w) => <WorkCard work={w} meta={meta(w)} />)}</div>
           </section>
         ))}
-      </div>
+        {laterCount > 0 && (
+          <div class="more-row">
+            <button type="button" class="btn o" data-show-later>{t('继续显示 {year} 年及更早 · {n} 个作品', { year: later[0].year || '…', n: laterCount })}</button>
+          </div>
+        )}
+        <noscript><style>.year-group[hidden] { display: block !important; } .more-row { display: none; }</style></noscript>
+      </>
     )}
   </div>
 </Site>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 26px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chips a, .views a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); text-decoration: none; font-size: 14px; background: var(--card); }
-  .chips a[aria-current='true'], .views a[aria-current='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  .selects { display: flex; flex-wrap: wrap; gap: 8px; }
-  .selects select { font: inherit; font-size: 14px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; max-width: 12em; }
-  .views { display: flex; gap: 6px; margin-left: auto; }
-  .empty { margin-top: 30px; }
-  .timeline section { margin-bottom: 28px; }
-  .timeline .year { font-size: 22px; margin: 0 0 8px; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .timeline ol { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
-  .timeline li a { display: grid; grid-template-columns: 56px 3.2em minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 12px; margin-left: 12px; border-radius: 8px; color: var(--ink); text-decoration: none; position: relative; }
-  .timeline li a::before { content: '◆'; position: absolute; left: -21px; color: var(--accent); font-size: 10px; }
-  .timeline li a:hover { background: var(--card); }
-  .timeline .thumb { width: 56px; height: 56px; border-radius: 6px; overflow: hidden; background: var(--blank); display: grid; place-items: center; color: var(--muted); }
-  .timeline .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .timeline .date { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .timeline .what { min-width: 0; }
-  .timeline .name { display: block; font-weight: 600; overflow-wrap: anywhere; }
-  .timeline .sub { display: block; color: var(--muted); font-size: 13px; }
-  .timeline .facts { color: var(--muted); font-size: 13px; text-align: right; }
-  @media (max-width: 640px) {
-    .views { margin-left: 0; }
-    .timeline li a { grid-template-columns: 48px minmax(0, 1fr); gap: 10px; }
-    .timeline .thumb { width: 48px; height: 48px; }
-    .timeline .date { display: none; }
-    .timeline .facts { grid-column: 2; text-align: left; margin-top: -6px; }
+  .lib-head { padding-top: 40px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+  .count { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .sorter label { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 700; }
+  .sorter select { border: 0; background: none; color: var(--ink); font: inherit; outline: none; height: 100%; cursor: pointer; }
+  .sorter select option { background: var(--rs); color: var(--ink); }
+  .views { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--fill); }
+  .views a { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; }
+  .views a[aria-current='true'] { background: var(--ink); color: var(--bg); }
+  .filters { display: grid; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .chips .label { width: 44px; font-size: 11px; letter-spacing: 0.14em; color: var(--muted); }
+  .sep { width: 1px; height: 22px; margin: 0 6px; background: var(--line2); }
+  .legend { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .menu { position: relative; }
+  .menu summary { list-style: none; }
+  .menu summary::-webkit-details-marker { display: none; }
+  .menu-list { position: absolute; z-index: 10; top: 42px; left: 0; min-width: 200px; padding: 6px; border-radius: 14px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); display: grid; }
+  .menu-list a { padding: 8px 12px; border-radius: 9px; font-size: 14px; font-weight: 600; }
+  .menu-list a:hover { background: var(--fill); }
+  .menu-list a[aria-current='true'] { color: var(--accent); }
+  .years { position: sticky; top: 0; z-index: 6; margin-top: 22px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  .years-in { display: flex; gap: 4px; overflow-x: auto; padding-top: 10px; padding-bottom: 10px; scrollbar-width: none; }
+  .yr { flex: none; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .yr:hover { background: var(--fill); }
+  .yr[aria-current='true'] { background: var(--fill2); }
+  .yr span { font-weight: 400; font-size: 11px; color: var(--muted); }
+  .year-group { margin-top: 34px; scroll-margin-top: 64px; }
+  .yh { display: flex; align-items: baseline; gap: 14px; }
+  .yh h2 { margin: 0; font-size: 38px; font-weight: 600; line-height: 1; }
+  .yh .mono { font-size: 12px; color: var(--muted); }
+  .yh .rule { flex: 1; height: 1px; background: var(--line); align-self: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 12px -10px 0; }
+  .more-row { margin-top: 40px; display: flex; justify-content: center; }
+  .works-list { margin-top: 28px; }
+  .works-list th[scope='row'] { font-weight: 400; }
+  .wl { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+  .wl :global(.thumb) { width: 48px; flex: none; border-radius: 6px; box-shadow: none; }
+  .wl :global(.thumb .none b) { font-size: 8px; }
+  .wl :global(.thumb .none i) { display: none; }
+  .wl > span { display: grid; min-width: 0; }
+  .wl b { font-weight: 700; }
+  .wl .muted { font-size: 13px; }
+  .small { font-size: 13px; }
+  @media (max-width: 900px) {
+    .lib-head { padding-top: 20px; }
+    .legend { display: none; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); margin: 12px -6px 0; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; }
+    .works-list thead, .works-list td:nth-child(2), .works-list td:nth-child(4), .works-list td:nth-child(5) { display: none; }
   }
 </style>
+
+<script>
+  // 继续显示: the older years, all at once; a year in the rail that is still hidden shows them first.
+  document.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const more = target.closest('[data-show-later]');
+    const year = target.closest<HTMLAnchorElement>('[data-year-link]');
+    if (!more && !year) return;
+    const hidden = Array.from(document.querySelectorAll<HTMLElement>('.year-group[hidden]'));
+    if (more || (year && hidden.some((g) => `#${g.id}` === year.getAttribute('href')))) {
+      for (const g of hidden) g.hidden = false;
+      document.querySelector('.more-row')?.remove();
+    }
+  });
+</script>

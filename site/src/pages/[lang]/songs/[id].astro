@@ -1,125 +1,228 @@
 ---
-// 乐曲页 (设计文档「公开站方案」): one piece of music across the circle's works — every public recording of it,
-// oldest first, each playable and linked to its edition's page. Lyrics and music-game appearances come in S3.
+// 乐曲页 (设计文档「公开站方案 · 2026-12 改版」): one piece of music across the circle's works — the covers of
+// the works it is in fanned out, a line of its recordings by year, every public recording oldest first (each
+// playable, linked to its edition's page), the songs it is linked with (medleys, parts, arrangements) and the
+// music games that carry it. Under Delphinus.
 import Site from '../../../layouts/Site.astro';
+import Fan from '../../../components/site/Fan.astro';
+import Icon from '../../../components/site/Icon.astro';
+import Sky from '../../../components/site/Sky.astro';
 import { publicDb } from '../../../lib/db';
 import { isSiteLang } from '../../../lib/i18n';
 import { songPage } from '../../../lib/public/catalog';
 import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
+import { pagesFor } from '../../../lib/public/paths';
+import { gamesOfSong } from '../../../lib/public/songs';
 import { formatClock } from '../../../lib/release-view';
+import { SITE } from '../../../lib/site';
 
 if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
 const { t, lang } = Astro.locals;
-const page = await songPage(publicDb(), Astro.params.id ?? '', { t, lang, urls: (await publicUrls()) ?? NO_MEDIA });
+const database = publicDb();
+const pages = pagesFor(lang);
+const id = Astro.params.id ?? '';
+const [page, games] = await Promise.all([songPage(database, id, { t, lang, urls: (await publicUrls()) ?? NO_MEDIA }), gamesOfSong(database, id)]);
 if (!page) return new Response(null, { status: 404 });
 const { song, rows, aka, relations } = page;
-const releases = new Set(rows.map((r) => r.line.release.id)).size;
-const cover = rows.find((r) => r.line.cover)?.line.cover ?? null;
+const inWorks = rows.filter((r) => r.line.release.id !== SITE.gamesRelease);
+const works = [...new Map(inWorks.map((r) => [r.line.release.id, r.line])).values()];
+const covers = [...new Map(inWorks.filter((r) => r.line.cover).map((r) => [r.line.release.id, r.line.cover])).values()];
+const cover = covers.at(-1) ?? rows.find((r) => r.line.cover)?.line.cover ?? null;
+const yearOf = (d: string | null) => d?.match(/^\d{4}/)?.[0] ?? null;
+const dated = inWorks.filter((r) => yearOf(r.date));
+const years = dated.map((r) => Number(yearOf(r.date)));
+const from = years.length ? Math.min(...years) : null;
+const to = years.length ? Math.max(...years) : null;
+const firstRow = dated[0];
+const lastRow = dated.at(-1);
+const gameRows = rows.length - inWorks.length;
+const kicker = [t('乐曲'), t('{n} 个录音', { n: rows.length }), from && to ? (from === to ? String(from) : `${from} — ${to}`) : null].filter(Boolean).join(' · ');
+const sentences = [
+  firstRow && lastRow && firstRow !== lastRow
+    ? t('最早的录音是 {from} 年的 {first}，最近一次收录在 {to} 年的 {last}。', { from: yearOf(firstRow.date)!, first: firstRow.line.release.title, to: yearOf(lastRow.date)!, last: lastRow.line.release.title })
+    : firstRow ? t('收录在 {year} 年的 {work}。', { year: yearOf(firstRow.date)!, work: firstRow.line.release.title }) : null,
+  works.length > 1 ? t('收录于 {n} 个作品。', { n: works.length }) : null,
+  games.length ? t('另有 {n} 个音游版本。', { n: games.length }) : null,
+].filter(Boolean).join('');
+
+// The line of recordings: a dot per recording at its year, stacked when a year has several; ticks every four years.
+const span = from !== null && to !== null ? { a: Math.min(from, to - 1) - 1, b: Math.max(to, from + 1) + 1 } : null;
+const at = (y: number) => span ? ((y - span.a) / (span.b - span.a)) * 100 : 0;
+const dots: { left: number; level: number }[] = [];
+const perYear = new Map<number, number>();
+for (const y of years) {
+  const level = perYear.get(y) ?? 0;
+  perYear.set(y, level + 1);
+  dots.push({ left: at(y), level });
+}
+const step = span ? Math.max(1, Math.ceil((span.b - span.a) / 8)) : 1;
+const ticks = span ? Array.from({ length: Math.floor((span.b - span.a) / step) + 1 }, (_, i) => span.a + i * step).filter((y) => y >= span.a && y <= span.b) : [];
 type Line = (typeof rows)[number]['line'];
 const item = (l: Line) => JSON.stringify({ file: l.file, title: l.title, sub: l.sub, album: l.album, cover: l.cover, href: l.href, sources: l.sources, exp: l.exp });
+const groups = [...new Set(relations.map((r) => r.label))].map((label) => ({ label, items: relations.filter((r) => r.label === label) }));
+const playable = rows.some((r) => r.line.sources);
 ---
 
-<Site title={song.title} section="works" image={cover} description={t('「{title}」的全部收录版本', { title: song.title })}>
-  <div class="page song">
-    <div class="song-head">
-      {cover ? <img class="song-cover" src={cover} alt="" width="160" height="160" /> : <div class="song-cover none" aria-hidden="true">◆</div>}
-      <div>
-        <div class="kicker">{t('乐曲')}</div>
-        <h1>{song.title}</h1>
+<Site title={song.title} section="songs" image={cover} description={t('「{title}」的全部收录版本', { title: song.title })}>
+  <section class="top song-top">
+    {cover && <div class="glow work song-glow" aria-hidden="true"><img src={cover} alt="" /></div>}
+    <div class="song-shade" aria-hidden="true"></div>
+    <Sky name="aries" />
+    <div class="wrap song-hero">
+      <div class="song-text">
+        <nav class="crumbs" aria-label={t('位置')}><a href={pages.songs()}>{t('乐曲')}</a><span aria-hidden="true">/</span><span>{song.title}</span></nav>
+        <div class="mono kick acc">{kicker}</div>
+        <h1 class="serif">{song.title}</h1>
         {aka.length > 0 && <p class="aka">{t('其他标题：{titles}', { titles: aka.join(t('、')) })}</p>}
-        <p class="lead">{t('{n} 个收录版本，出自 {m} 个作品', { n: rows.length, m: releases })}</p>
-        {rows.some((r) => r.line.sources) && (
-          <button type="button" class="button primary" data-play-all="#versions">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>{t('依次播放全部版本')}
-          </button>
-        )}
+        {sentences && <p class="lead">{sentences}</p>}
+        <div class="actions">
+          {playable && (
+            <>
+              <button type="button" class="btn p tall" data-play-all="#versions" data-order="order"><Icon name="play" />{t('按时间顺序播放全部')}</button>
+              <button type="button" class="btn s tall" data-play-all="#versions" data-order="shuffle"><Icon name="shuffle" />{t('随机')}</button>
+            </>
+          )}
+          <button type="button" class="btn s round tall" data-copy-link aria-label={t('复制链接')} title={t('复制链接')} data-done={t('已复制链接')}><Icon name="link" size={18} /></button>
+        </div>
       </div>
+      {covers.length > 0 && (
+        <div class="song-fan" aria-hidden="true">
+          <Fan covers={covers.slice(-7)} size={230} step={7} pivot="50% 175%" style="position: absolute; left: 110px; top: 60px" />
+          {works.length > 1 && <span class="mono cap">{t('收录这首乐曲的 {n} 个作品', { n: works.length })}</span>}
+        </div>
+      )}
     </div>
+  </section>
 
-    <section class="section">
-      <div class="section-head"><h2 class="diamond">{t('收录版本')}</h2></div>
-      <table id="versions" class="versions" data-queue>
-        <thead>
-          <tr><th class="play"><span class="sr-only">{t('播放')}</span></th><th>{t('标题')}</th><th>{t('作品 · 版本')}</th><th class="date">{t('发行日')}</th><th class="time">{t('时长')}</th></tr>
-        </thead>
-        <tbody>
-          {rows.map(({ line: l, editions, date }) => (
-            <tr data-track={l.sources ? item(l) : undefined} data-file={l.file ?? undefined}>
-              <td class="play">
-                {l.sources ? (
-                  <button type="button" class="play" data-play aria-label={t('播放 {title}', { title: l.title })}><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg></button>
-                ) : <span class="muted" title={t('这一版的音频暂时不能播放')}>—</span>}
-              </td>
-              <td>
-                {l.title}{l.note && <span class="note">{l.note}</span>}
-                {l.sub && <div class="muted small">{l.sub}</div>}
-              </td>
-              <td>
-                <a href={l.href}>{l.release.title}</a>
-                <div class="muted small">{[editions.length === 1 ? l.edition.name : null, l.release.catalog, t('第 {n} 曲', { n: l.position })].filter(Boolean).join(' · ')}</div>
-                {editions.length > 1 && (
-                  <div class="small editions">{editions.map((e, i) => <>{i > 0 && ' · '}<a href={e.href}>{e.name}</a></>)}</div>
-                )}
-              </td>
-              <td class="date">{date ?? ''}</td>
-              <td class="time">{l.seconds ? formatClock(l.seconds) : ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-
-    {relations.length > 0 && (
-      <section class="section">
-        <div class="section-head"><h2 class="diamond">{t('相关乐曲')}</h2></div>
-        <ul class="relations">
-          {relations.map((r) => (
-            <li>
-              <span class="rel">{r.label}</span>
-              <div>
-                <a href={r.href}>{r.title}</a>
-                <span class="muted small">{[r.date, t('{n} 个收录版本', { n: r.n })].filter(Boolean).join(' · ')}</span>
-                {r.note && <div class="muted small">{r.note}</div>}
-              </div>
-            </li>
-          ))}
-        </ul>
+  <div class="wrap">
+    {dots.length > 1 && span && (
+      <section>
+        <div class="head-line"><h2 class="sec-title small">{t('录音时间线')}</h2><span class="muted">{gameRows > 0 ? t('按发表年份；音游版本日期不详，未列入') : t('按发表年份')}</span></div>
+        <div class="line" aria-hidden="true">
+          <span class="axis"></span>
+          {dots.map((d) => <span class="dot" style={`left: calc(${d.left.toFixed(2)}% - 6px); bottom: ${22 + d.level * 15}px`}></span>)}
+          {ticks.map((y) => <span class="mono tick" style={`left: ${at(y).toFixed(2)}%`}>{y}</span>)}
+        </div>
       </section>
     )}
+
+    <div class="cols">
+      <section class="main" aria-label={t('全部录音')}>
+        <h2 class="sec-title small">{t('全部录音')}</h2>
+        <div class="scroll-x">
+          <table id="versions" class="tl rec" data-queue>
+            <thead><tr><th scope="col" class="n">#</th><th scope="col" class="c-t">{t('录音')}</th><th scope="col" class="c-w">{t('收录于')}</th><th scope="col" class="c-d">{t('发表')}</th><th scope="col" class="time">{t('时长')}</th></tr></thead>
+            <tbody>
+              {rows.map(({ line: l, editions, date }, i) => (
+                <tr data-track={l.sources ? item(l) : undefined} data-file={l.file ?? undefined}>
+                  <td class="n">
+                    {l.sources ? (
+                      <button type="button" class="tn" data-play aria-label={t('播放 {title}', { title: l.title })}>
+                        <span class="mono num">{String(i + 1).padStart(2, '0')}</span>
+                        <Icon name="play" size={14} class="i-play" /><Icon name="pause" size={14} class="i-pause" /><Icon name="bars" size={16} class="i-now" />
+                      </button>
+                    ) : <span class="mono num" title={t('这一版的音频暂时不能播放')}>{String(i + 1).padStart(2, '0')}</span>}
+                  </td>
+                  <th scope="row">{l.title}{(l.note || l.sub) && <span class="tsub">{[l.note, l.sub].filter(Boolean).join(' · ')}</span>}</th>
+                  <td>
+                    <a class="in" href={l.href}>
+                      {l.cover ? <img src={l.cover} alt="" loading="lazy" /> : <span class="blank"></span>}
+                      <span class="in-t"><span class="w">{l.release.id === SITE.gamesRelease ? l.edition.name : l.release.title}</span><span class="muted">{l.release.id === SITE.gamesRelease ? t('音游收录') : [editions.length === 1 ? l.edition.name : t('{n} 个版本', { n: editions.length }), t('第 {n} 曲', { n: l.position })].join(' · ')}</span></span>
+                    </a>
+                  </td>
+                  <td class="mono small">{date ?? ''}</td>
+                  <td class="time mono">{l.seconds ? formatClock(l.seconds) : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {(song.note || groups.length > 0 || games.length > 0) && (
+        <aside class="side">
+          {song.note && <section><h2 class="kick">{t('本站备注')}</h2><p class="prose">{song.note}</p></section>}
+          {groups.map((g) => (
+            <section>
+              <h2 class="kick">{g.label}</h2>
+              {g.items.map((r) => (
+                <a class="row side-row" href={r.href}>
+                  <span class="side-t"><b>{r.title}</b><span class="muted">{[r.date?.slice(0, 4), t('{n} 个录音', { n: r.n }), r.note].filter(Boolean).join(' · ')}</span></span>
+                  <span class="muted" aria-hidden="true">→</span>
+                </a>
+              ))}
+            </section>
+          ))}
+          {games.length > 0 && (
+            <section>
+              <h2 class="kick">{t('音游收录')}</h2>
+              {games.map((g) => (
+                <a class="row side-row" href={pages.games}>
+                  <span class="side-t"><b>{g.name}</b><span class="muted">{g.titles.join(t('、'))}</span></span>
+                  <span class="muted" aria-hidden="true">→</span>
+                </a>
+              ))}
+            </section>
+          )}
+        </aside>
+      )}
+    </div>
   </div>
 </Site>
 
 <style>
-  .song-head { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 24px; align-items: center; }
-  .song-cover { width: 160px; height: 160px; object-fit: cover; border-radius: 8px; background: var(--blank); box-shadow: var(--shadow); display: block; }
-  .song-cover.none { display: grid; place-items: center; color: var(--muted); font-size: 32px; }
-  .kicker { color: var(--accent); font-size: 13px; letter-spacing: 0.08em; }
-  .aka { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
-  .note { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); vertical-align: 1px; }
-  .editions { margin-top: 2px; color: var(--muted); }
-  .editions a { color: inherit; }
-  .relations { list-style: none; margin: 0; padding: 0; }
-  .relations li { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
-  .relations .rel { color: var(--muted); font-size: 13px; padding-top: 2px; }
-  .relations a { margin-right: 8px; }
-  .versions { width: 100%; border-collapse: collapse; }
-  .versions th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px; border-bottom: 1px solid var(--line); }
-  .versions td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  .versions .play { width: 44px; }
-  .versions .date { width: 7.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .versions .time { width: 4.5em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .versions .small { font-size: 13px; }
-  .versions tr.now td { background: var(--now); }
-  button.play { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; display: inline-grid; place-items: center; padding: 0; }
-  button.play svg { width: 16px; height: 16px; fill: currentColor; }
-  tr.now button.play { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  button.play .i-pause, tr.playing button.play .i-play { display: none; }
-  tr.playing button.play .i-pause { display: block; }
-  @media (max-width: 640px) {
-    .song-head { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; }
-    .song-cover { width: 96px; height: 96px; }
-    .versions .date, .versions thead { display: none; }
-    .note { display: block; width: fit-content; margin: 4px 0 0; }
-    .relations li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .song-top { overflow: hidden; }
+  .song-glow img { left: auto; right: -8%; top: -30%; width: 70%; height: 150%; filter: blur(120px); }
+  .song-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, var(--bg) 18%, color-mix(in srgb, var(--bg) 70%, transparent) 55%, color-mix(in srgb, var(--bg) 52%, transparent) 100%), linear-gradient(180deg, transparent 60%, var(--bg) 100%); }
+  .song-hero { padding-top: 40px; padding-bottom: 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 48px; }
+  .song-text { flex: 1 1 520px; min-width: 0; }
+  .song-text .kick { margin-top: 18px; font-size: 12px; letter-spacing: 0.16em; }
+  .acc { color: var(--accent); }
+  .song-text h1 { margin: 10px 0 0; font-size: 112px; font-weight: 600; line-height: 0.92; overflow-wrap: anywhere; }
+  .aka { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+  .song-text .lead { margin: 18px 0 0; max-width: 520px; font-size: 16px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  .btn.tall { height: 52px; }
+  .btn.round.tall { width: 52px; }
+  .song-fan { flex: 0 1 450px; position: relative; height: 400px; min-width: 300px; }
+  .song-fan .cap { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 12px; color: var(--muted); }
+  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+  .head-line .muted { font-size: 14px; }
+  .sec-title.small { font-size: 36px; margin-right: auto; }
+  .line { position: relative; height: 84px; margin-top: 8px; }
+  .axis { position: absolute; left: 0; right: 0; bottom: 27px; height: 1px; background: var(--line2); }
+  .dot { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--bg); }
+  .tick { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
+  .cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px; margin-top: 48px; }
+  .main { flex: 999 1 680px; min-width: 0; }
+  .scroll-x { overflow-x: auto; margin-top: 18px; }
+  .rec { width: 100%; min-width: 640px; }
+  .rec .n { width: 6%; padding-left: 16px; }
+  .c-t { width: 30%; } .c-w { width: 40%; } .c-d { width: 13%; }
+  .rec .time { width: 11%; text-align: right; padding-right: 16px; font-size: 13px; color: var(--muted); }
+  .rec tbody th { font-weight: 600; }
+  .in { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px 0; }
+  .in img, .in .blank { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex: none; background: var(--fill); }
+  .in-t { display: grid; line-height: 1.35; min-width: 0; }
+  .in .w { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .in .muted { font-size: 12px; }
+  .in:hover .w { text-decoration: underline; text-underline-offset: 3px; }
+  .small { font-size: 13px; color: var(--ink2); }
+  .side { flex: 1 1 300px; min-width: 0; display: grid; gap: 36px; }
+  .side h2.kick { margin: 0 0 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.16em; }
+  .prose { margin: 0; font-size: 14px; line-height: 1.75; color: var(--ink2); white-space: pre-line; }
+  .side-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px; margin: 0 -10px; border-radius: 10px; }
+  .side-t { flex: 1; display: grid; line-height: 1.35; min-width: 0; }
+  .side-t b { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+  .side-t .muted { font-size: 12px; }
+  @media (max-width: 900px) {
+    .song-hero { padding-top: 16px; padding-bottom: 24px; flex-direction: column-reverse; align-items: stretch; gap: 0; }
+    .song-text h1 { font-size: 56px; }
+    .song-fan { flex: none; height: 300px; min-width: 0; width: 100%; max-width: 450px; margin: 0 auto; }
+    .song-fan :global(.fan) { transform: scale(0.72); transform-origin: 50% 20%; left: calc(50% - 115px) !important; top: 40px !important; }
+    .song-fan .cap { display: none; }
+    .rec { min-width: 0; }
+    .rec thead, .rec td:nth-child(4) { display: none; }
+    .rec .in .muted { display: none; }
   }
+  @media (max-width: 560px) { .song-text h1 { font-size: 44px; } }
 </style>

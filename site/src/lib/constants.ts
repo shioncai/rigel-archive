@@ -62,6 +62,7 @@ export const ROLE_LABELS: Record<string, string> = {
   illustration: N_('插画'),
   bms: 'BMS',
   score: N_('乐谱'),
+  booklet: N_('附带文档（歌词本、特典等）'),
   extra: N_('附加音频（不是曲目）'),
 };
 

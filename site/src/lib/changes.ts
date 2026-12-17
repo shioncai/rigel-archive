@@ -103,6 +103,25 @@ export const ENTITIES = {
     fields: ['song_id', 'related_id', 'kind', 'note'],
     columns: ['id', 'song_id', 'related_id', 'kind', 'note', 'created_at'],
   },
+  // 公开站内容 (migration 0021, pages/admin/site.astro)
+  post: {
+    table: 'posts',
+    key: ['id'],
+    fields: ['platform', 'url', 'author', 'posted_on', 'body', 'release_id', 'hidden'],
+    columns: ['id', 'platform', 'url', 'author', 'posted_on', 'body', 'release_id', 'hidden', 'created_at'],
+  },
+  notice: {
+    table: 'notices',
+    key: ['id'],
+    fields: ['body', 'link', 'starts_on', 'ends_on'],
+    columns: ['id', 'body', 'link', 'starts_on', 'ends_on', 'created_at'],
+  },
+  timeline_entry: {
+    table: 'timeline_entries',
+    key: ['id'],
+    fields: ['auto_key', 'date', 'kind', 'title', 'detail', 'link', 'featured', 'hidden'],
+    columns: ['id', 'auto_key', 'date', 'kind', 'title', 'detail', 'link', 'featured', 'hidden', 'created_at'],
+  },
   admin: {
     table: 'admins',
     key: ['email'],
@@ -128,6 +147,9 @@ export const ENTITY_LABELS: Record<EntityName, string> = {
   era: N_('名义'),
   edition_type: N_('版本类型'),
   release_form: N_('作品形式'),
+  post: N_('近况帖子'),
+  notice: N_('置顶公告'),
+  timeline_entry: N_('年表条目'),
 };
 
 /** A files column read from a JSON row; NOT NULL columns without a value get their default (rows

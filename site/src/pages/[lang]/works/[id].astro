@@ -1,13 +1,16 @@
 ---
-// 作品页 (设计文档「公开站方案」): the album page shared with the admin's 预览公开页 (components/ReleaseView.astro,
-// lib/release-view.ts), for published works only, with the public site's signed addresses and no downloads
-// yet (they come with accounts, 第 3 阶段). ?edition= chooses an edition, ?view=compare shows 版本对照.
+// 作品页 (设计文档「公开站方案 · 2026-12 改版」): the album page shared with the admin's 预览公开页
+// (components/ReleaseView.astro, lib/release-view.ts), for published works only, with the public site's signed
+// addresses and no downloads yet (they come with accounts, 第 3 阶段); under Taurus. ?edition= chooses an edition;
+// 版本对照 has its own page (works/[id]/editions.astro). Below: the other works of its year.
 import { env } from 'cloudflare:workers';
 import Site from '../../../layouts/Site.astro';
 import ReleaseView from '../../../components/ReleaseView.astro';
+import Sky from '../../../components/site/Sky.astro';
+import WorkCard from '../../../components/site/WorkCard.astro';
 import { publicDb } from '../../../lib/db';
 import { isSiteLang } from '../../../lib/i18n';
-import { publicEras } from '../../../lib/public/catalog';
+import { publicEras, publicWorks } from '../../../lib/public/catalog';
 import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
 import { pagesFor } from '../../../lib/public/paths';
 import { loadReleaseView } from '../../../lib/release-view';
@@ -19,22 +22,46 @@ const id = Astro.params.id ?? '';
 const published = await database.prepare("SELECT id FROM releases WHERE id = ? AND state = 'published'").bind(id).first<{ id: string }>();
 if (!published) return new Response(null, { status: 404 });
 const pages = pagesFor(lang);
-const view = await loadReleaseView(database, env.MEDIA, {
-  releaseId: published.id,
-  editionId: Astro.url.searchParams.get('edition'),
-  compare: Astro.url.searchParams.get('view') === 'compare',
-  t, lang,
-  urls: (await publicUrls()) ?? NO_MEDIA,
-  links: { song: (songId) => pages.song(songId), editionDownload: () => null, fileDownload: () => null },
-  readBudgetMs: 2000,
-});
+const urls = (await publicUrls()) ?? NO_MEDIA;
+const [view, eras, works] = await Promise.all([
+  loadReleaseView(database, env.MEDIA, {
+    releaseId: published.id,
+    editionId: Astro.url.searchParams.get('edition'),
+    compare: false,
+    t, lang, urls,
+    links: { song: (songId) => pages.song(songId), editionDownload: () => null, fileDownload: () => null },
+    readBudgetMs: 2000,
+  }),
+  publicEras(database, lang),
+  publicWorks(database, { t, lang, urls }),
+]);
 if (!view) return new Response(null, { status: 404 });
-const eras = await publicEras(database, lang);
 view.release.era_name = eras.find((e) => e.id === view.release.era_id)?.name ?? view.release.era_name;
 const { release, chosen } = view;
 const description = [view.subline, chosen?.subline].filter(Boolean).join(' · ') || null;
+
+const me = works.find((w) => w.id === release.id);
+const sameYear = me?.year ? works.filter((w) => w.year === me.year && w.id !== me.id) : [];
+const crumbs = [
+  { label: t('作品'), href: pages.works() },
+  { label: view.release.era_name, href: pages.era(release.era_id) },
+  { label: view.formLabel, href: release.form ? pages.works({ form: release.form }) : null },
+];
 ---
 
 <Site title={chosen && view.editions.length > 1 ? `${release.title} · ${chosen.name}` : release.title} section="works" description={description} image={chosen?.covers[0]?.src ?? null}>
-  <ReleaseView view={view} url={Astro.url} eraHref={pages.works({ era: release.era_id })} />
+  <ReleaseView view={view} url={Astro.url} eraHref={pages.era(release.era_id)} crumbs={crumbs} editionsHref={view.editions.length > 1 ? pages.editions(release.id) : null}>
+    <Sky name="taurus" slot="sky" />
+    {sameYear.length > 0 && (
+      <div slot="after">
+        <h2 class="sec-title">{t('{year} 年的其他作品', { year: me!.year })}</h2>
+        <div class="same">{sameYear.slice(0, 12).map((w) => <WorkCard work={w} plain meta={[w.date, w.form].filter(Boolean).join(' · ')} />)}</div>
+      </div>
+    )}
+  </ReleaseView>
 </Site>
+
+<style>
+  .same { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px; margin-top: 22px; }
+  @media (max-width: 900px) { .same { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 20px 14px; } }
+</style>

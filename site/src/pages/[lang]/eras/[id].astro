@@ -1,0 +1,143 @@
+---
+// 名义 (设计文档「公开站方案 · 2026-12 改版」): one of the names the circle has worked under — the four side by
+// side at the top, its description, what kinds of works it made, the songs its description names, and its works
+// oldest first. Under Corona Borealis.
+import Site from '../../../layouts/Site.astro';
+import Fan from '../../../components/site/Fan.astro';
+import Icon from '../../../components/site/Icon.astro';
+import Sky from '../../../components/site/Sky.astro';
+import WorkCard from '../../../components/site/WorkCard.astro';
+import { publicDb } from '../../../lib/db';
+import { isSiteLang } from '../../../lib/i18n';
+import { publicEras, publicWorks, type Work } from '../../../lib/public/catalog';
+import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
+import { pagesFor } from '../../../lib/public/paths';
+import { songsIndex } from '../../../lib/public/songs';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const database = publicDb();
+const pages = pagesFor(lang);
+const [eras, works, songs] = await Promise.all([publicEras(database, lang), publicWorks(database, { t, lang, urls: (await publicUrls()) ?? NO_MEDIA }), songsIndex(database)]);
+const era = eras.find((e) => e.id === Astro.params.id);
+if (!era) return new Response(null, { status: 404 });
+const oldest = (list: Work[]) => [...list].sort((a, b) => (a.date ?? '~').localeCompare(b.date ?? '~'));
+const spanOf = (id: string) => {
+  const ys = works.filter((w) => w.eraId === id).map((w) => w.year).filter(Boolean).sort() as string[];
+  return ys.length ? (ys[0] === ys.at(-1) ? ys[0] : `${ys[0]}–${ys.at(-1)}`) : '';
+};
+const list = oldest(works.filter((w) => w.eraId === era.id));
+const timeline = [...eras].reverse();
+const current = timeline.at(-1)?.id === era.id;
+const years = era.years || spanOf(era.id);
+const forms = [...new Map(list.map((w) => [w.formId, w.form])).entries()]
+  .map(([id, label]) => ({ id, label, n: list.filter((w) => w.formId === id).length }))
+  .sort((a, b) => b.n - a.n);
+// The songs its description names (titles long enough not to match by chance), the most recorded first.
+const description = era.description ?? '';
+const named = songs.filter((s) => s.title.length >= 4 && description.includes(s.title)).sort((a, b) => b.recordings - a.recordings).slice(0, 4);
+const byId = new Map(works.map((w) => [w.id, w]));
+const playable = list.some((w) => w.playable);
+const queue = `/api/queue?era=${encodeURIComponent(era.id)}`;
+---
+
+<Site title={era.name} section="works" description={description || t('{era} 名义的作品', { era: era.name })} image={list.find((w) => w.cover)?.cover ?? null}>
+  <section class="top">
+    <Sky name="corona-borealis" />
+    {timeline.length > 1 && (
+      <div class="wrap eras-nav-wrap">
+        <nav class="eras-nav" aria-label={t('名义')}>
+          {timeline.map((e) => (
+            <a href={pages.era(e.id)} aria-current={e.id === era.id ? 'page' : undefined}>
+              <span class="mono">{e.years || spanOf(e.id)}</span>
+              <b>{e.name}</b>
+            </a>
+          ))}
+        </nav>
+      </div>
+    )}
+    <div class="wrap era-hero">
+      <div class="era-text">
+        <div class="mono kick acc">{[t('名义'), years].filter(Boolean).join(' · ')}</div>
+        <h1 class="serif">{era.name}</h1>
+        {description && <p class="desc">{description}</p>}
+        {forms.length > 0 && <div class="stats">{forms.map((f) => <span><b>{f.n}</b> {f.label}</span>)}</div>}
+        {playable && (
+          <div class="actions">
+            <button type="button" class="btn p tall" data-play-url={queue} data-order="order"><Icon name="play" />{t('按发行顺序播放')}</button>
+            <button type="button" class="btn s tall" data-play-url={queue} data-order="shuffle"><Icon name="shuffle" />{t('随机')}</button>
+          </div>
+        )}
+        {current && <span class="sr">{t('现在的名义')}</span>}
+      </div>
+      {list.some((w) => w.cover) && (
+        <div class="era-fan" aria-hidden="true">
+          <Fan covers={list.map((w) => w.cover).filter(Boolean).slice(-5)} size={240} step={8} pivot="50% 170%" style="position: absolute; left: 100px; top: 50px" />
+        </div>
+      )}
+    </div>
+  </section>
+
+  <div class="wrap">
+    {named.length > 0 && (
+      <section>
+        <h2 class="sec-title small">{t('名义介绍里提到的乐曲')}</h2>
+        <div class="named">
+          {named.map((s) => {
+            const w = s.firstWork ? byId.get(s.firstWork.id) : undefined;
+            return (
+              <a class="tile song-tile" href={pages.song(s.id)}>
+                {w?.cover ? <img src={w.cover} alt="" loading="lazy" /> : <span class="blank"></span>}
+                <span class="st"><span class="serif nm">{s.title}</span><span class="muted">{[s.first?.slice(0, 4), t('{n} 个录音', { n: s.recordings })].filter(Boolean).join(' · ')}</span></span>
+              </a>
+            );
+          })}
+        </div>
+      </section>
+    )}
+    <section class:list={{ section: named.length > 0 }}>
+      <div class="head-line"><h2 class="sec-title small">{t('这个名义的作品')}</h2><span class="mono muted">{t('{n} 个 · 按发行日期', { n: list.length })}</span></div>
+      {list.length === 0 ? <p class="empty">{t('这个名义的作品还在整理中。')}</p> : (
+        <div class="grid">{list.map((w) => <WorkCard work={w} meta={[w.date ?? w.year, w.form, w.tracks ? t('{n} 首', { n: w.tracks }) : null].filter(Boolean).join(' · ')} />)}</div>
+      )}
+    </section>
+  </div>
+</Site>
+
+<style>
+  .eras-nav-wrap { padding-top: 24px; }
+  .eras-nav { display: flex; flex-wrap: wrap; gap: 10px; }
+  .eras-nav a { flex: 1 1 200px; display: grid; gap: 2px; padding: 14px 18px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+  .eras-nav a:hover { background: var(--fill); }
+  .eras-nav a[aria-current='page'] { background: var(--fill2); box-shadow: inset 0 0 0 1px var(--accent); }
+  .eras-nav .mono { font-size: 11px; color: var(--muted); }
+  .era-hero { padding-top: 40px; padding-bottom: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 48px; }
+  .era-text { flex: 1 1 520px; min-width: 0; }
+  .kick.acc { color: var(--accent); font-size: 12px; letter-spacing: 0.16em; }
+  .era-text h1 { margin: 10px 0 0; font-size: 104px; font-weight: 600; line-height: 0.92; overflow-wrap: anywhere; }
+  .desc { margin: 18px 0 0; max-width: 540px; font-size: 17px; line-height: 1.7; color: var(--ink2); white-space: pre-line; }
+  .stats { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 22px; font-size: 14px; color: var(--muted); }
+  .stats b { font-size: 20px; font-weight: 700; color: var(--ink); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  .btn.tall { height: 52px; }
+  .era-fan { flex: 0 1 440px; position: relative; height: 380px; min-width: 300px; }
+  .sec-title.small { font-size: 36px; margin-right: auto; }
+  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+  .head-line .mono { font-size: 12px; }
+  .named { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 20px; }
+  .song-tile { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .song-tile img, .song-tile .blank { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; flex: none; background: var(--fill2); }
+  .st { display: grid; gap: 2px; min-width: 0; }
+  .nm { font-size: 26px; font-weight: 600; line-height: 1.1; overflow-wrap: anywhere; }
+  .st .muted { font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; margin: 16px -10px 0; }
+  @media (max-width: 900px) {
+    .eras-nav { flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; }
+    .eras-nav a { flex: none; min-width: 150px; }
+    .era-hero { padding-top: 20px; flex-direction: column-reverse; align-items: stretch; gap: 0; }
+    .era-text h1 { font-size: 52px; }
+    .era-fan { flex: none; height: 280px; min-width: 0; width: 100%; max-width: 440px; margin: 0 auto; }
+    .era-fan :global(.fan) { transform: scale(0.72); transform-origin: 50% 20%; left: calc(50% - 120px) !important; top: 30px !important; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  }
+</style>

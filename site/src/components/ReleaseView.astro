@@ -1,319 +1,452 @@
 ---
-// The album page (作品页) of a release, drawn from lib/release-view.ts: on the left the collected editions
-// (each with its own address), on the right the chosen one — covers, information, tracks that play only its
-// own files, attachments as closed folders (components/site/AttachedFiles.astro; their audio plays too) — or
-// 「版本对照」. An edition of videos only (a PV) shows them in the cover's place. On a phone the editions
-// become a row of buttons above.
-// The page around it (its <html>, colours, the player) is the caller's: the public site's layouts/Site.astro,
-// or the admin's pages/admin/releases/[id]/preview.astro. Tracks play in components/Player.astro.
+// The album page (作品页) of a release, drawn from lib/release-view.ts (设计文档「公开站方案 · 2026-12 改版」): at the
+// top the cover with the work's other editions stacked behind it, the title, and the buttons — play, shuffle, copy
+// the link, choose an edition (each has its own address, ?edition=), 对照全部版本; under it the chosen edition's
+// tracks (another recording of a song is a chip to its page), and beside them its notes, credits, attachments (as
+// closed folders, components/site/AttachedFiles.astro) and links. An edition of videos only (a PV) shows them in
+// the cover's place. The public page adds the works before and after it and the others of its year.
+// The page around it (its <html>, colours, the player) is the caller's: the public site's layouts/Site.astro, or
+// the admin's pages/admin/releases/[id]/preview.astro. Tracks play in components/Player.astro.
 import { RELATION_MARK, RELATION_TEXT } from '../lib/editions';
 import { withParams } from '../lib/format';
 import { formatClock, type Line, type ReleaseView } from '../lib/release-view';
 import AttachedFiles from './site/AttachedFiles.astro';
+import Icon from './site/Icon.astro';
+
 
 interface Props {
   view: ReleaseView;
-  url: URL; // this page's address (the editions link to it with ?edition= / ?view=compare)
-  eraHref?: string | null; // the era's page (the public site's works list for it)
+  url: URL; // this page's address (the editions link to it with ?edition=)
+  eraHref?: string | null; // the era's page
+  /** The path above the title: 作品 / its name / its form. */
+  crumbs?: { label: string; href?: string | null }[];
+  /** The page comparing its editions (版本对照). */
+  editionsHref?: string | null;
 }
 
-const { view, url, eraHref = null } = Astro.props;
+const { view, url, eraHref = null, crumbs = [], editionsHref = null } = Astro.props;
 const { t } = Astro.locals;
 const { release, chosen, compare } = view;
 const editionHref = (id: string) => withParams(url, { edition: id, view: null });
+const chosenNav = chosen ? view.editions.find((e) => e.id === chosen.id) : undefined;
 // What the player shows of this edition's tracks (components/Player.astro reads it).
 const album = chosen ? `${release.title}${chosen.name ? ` · ${chosen.name}` : ''}` : release.title;
 const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => JSON.stringify({
   file: l.file, title: l.title, sub: l.sub, album, cover: l.cover ?? chosen?.covers[0]?.src ?? null,
   href: chosen ? editionHref(chosen.id) : url.pathname, sources: l.sources, exp: view.expires,
 });
+// «Erdelåten -Where the Marsh Still Sings-»: the name large, the part between the dashes under it in italics.
+const split = /^(.+?)\s+[-~～〜](.+)[-~～〜]$/.exec(release.title.trim());
+const mainTitle = split ? split[1] : release.title;
+const subTitle = split ? split[2].trim() : view.subtitle;
+const catalog = release.catalog_no;
+const kicker = [catalog, view.formLabel, release.release_date].filter(Boolean).join(' · ');
+const total = chosen?.lines.reduce((s, l) => s + (l.seconds ?? 0), 0) ?? 0;
+const playable = chosen?.lines.some((l) => l.sources) ?? false;
+const cover = chosen?.covers[0]?.src ?? null;
+const pad = (n: number) => String(n).padStart(2, '0');
 ---
 
-<main class="release">
-  <div class="kicker">{eraHref ? <a href={eraHref}>{release.era_name}</a> : release.era_name} · {view.formLabel}</div>
-  <h1>{release.title}</h1>
-  <div class="sub">{view.subline}</div>
-  {view.pages.length > 0 && (
-    <div class="release-links">
-      {view.pages.map((l) => <a href={l.href} target="_blank" rel="noopener">{l.label} ↗</a>)}
-    </div>
-  )}
-
-  {view.editions.length === 0 ? (
-    <p class="muted" style="margin-top:24px">{t('这个作品还没有已收录的版本。')}</p>
-  ) : (
-    <div class="layout">
-      <nav class="editions" aria-label={t('版本')}>
-        <h2>{t('版本')}</h2>
-        {view.editions.map((e) => (
-          <a href={editionHref(e.id)} class:list={{ on: chosen?.id === e.id }} aria-current={chosen?.id === e.id ? 'page' : undefined}>
-            <span class="thumb">
-              {e.cover ? <img src={e.cover} alt="" loading="lazy" /> : <span class="blank"></span>}
-              {e.video && <span class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg></span>}
-            </span>
-            <span><span class="name">{e.name}</span><br /><span class="meta">{e.sub}</span></span>
-          </a>
-        ))}
-        {view.editions.length > 1 && (
-          <>
-            <hr />
-            <a href={withParams(url, { view: 'compare', edition: null })} class:list={['compare-link', { on: !!compare }]}>
-              <span class="blank">⇄</span>
-              <span><span class="name">{t('版本对照')}</span><br /><span class="meta">{t('各版本曲目异同')}</span></span>
-            </a>
-          </>
+<div class="release">
+  <section class="rv-top top">
+    {cover && <div class="glow work rv-glow" aria-hidden="true"><img src={cover} alt="" /></div>}
+    <div class="rv-shade" aria-hidden="true"></div>
+    <slot name="sky" />
+    <div class="wrap rv-hero">
+      <div class="rv-art">
+        {chosen && chosen.videos.length > 0 ? (
+          <div class="lead">
+            {chosen.videos.map((v, i) => (
+              <figure data-lead={i} hidden={i > 0}>
+                <video controls preload="none" poster={v.poster ?? undefined} playsinline width={v.width ?? undefined} height={v.height ?? undefined}>
+                  {v.sources.map((s) => <source src={s.src} type={s.type} />)}
+                </video>
+                <figcaption>{v.name}</figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : (
+          <div class="rv-stack">
+            {view.editions.length > 1 && <span class="rv-sheet one" aria-hidden="true"></span>}
+            {view.editions.length > 2 && <span class="rv-sheet two" aria-hidden="true"></span>}
+            {cover ? <img class="rv-cover" id="big-cover" src={cover} alt={t('{title} 封面', { title: release.title })} width="640" height="640" fetchpriority="high" /> : <div class="rv-cover none"><span class="serif">{release.title}</span><i>{t('暂无封面')}</i></div>}
+            {view.editions.length > 1 && <span class="rv-badge"><Icon name="copy" size={13} />{t('{n} 个版本', { n: view.editions.length })}</span>}
+          </div>
         )}
-      </nav>
-
-      <div class="content">
-        {compare && (
-          <section style="margin-top:0">
-            <h2 class="sec">{t('版本对照')}</h2>
-            {compare.rows.length === 0 ? <p class="muted">{t('还没有可以对照的曲目表。')}</p> : (
-              <div class="compare">
-                <table>
-                  <thead><tr><th></th>{compare.editions.map((e) => <th><a href={editionHref(e.id)}>{view.compareNames.get(e.id) ?? e.name}</a><div class="muted">{e.catalog_no ?? ''}</div></th>)}</tr></thead>
-                  <tbody>
-                    {compare.rows.map(({ label, cells }) => (
-                      <tr>
-                        <td>{label}</td>
-                        {cells.map((c) => (
-                          <td class={c ? `r-${c.relation}` : ''} title={c ? t(RELATION_TEXT[c.relation]) : t('这一版没有')}>
-                            {c ? `${c.position ?? '·'} ${RELATION_MARK[c.relation]}${c.relation === 'part' && c.share !== undefined ? ` ${Math.round(c.share * 100)}%` : ''}` : '—'}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+        {chosen && chosen.covers.length > 1 && chosen.videos.length === 0 && (
+          <div class="thumbs">
+            {chosen.covers.map((c, i) => <button type="button" class:list={{ on: i === 0 }} data-cover={c.src} title={t('用于 {n} 首', { n: c.n })}><img src={c.src} alt="" /></button>)}
+          </div>
+        )}
+      </div>
+      <div class="rv-text">
+        {crumbs.length > 0 && (
+          <nav class="crumbs" aria-label={t('位置')}>
+            {crumbs.map((c, i) => <>{i > 0 && <span aria-hidden="true">/</span>}{c.href ? <a href={c.href}>{c.label}</a> : <span>{c.label}</span>}</>)}
+          </nav>
+        )}
+        {kicker && <div class="mono rv-kick">{kicker}</div>}
+        <h1 class="serif">{mainTitle}</h1>
+        {subTitle && <div class="serif rv-sub">{subTitle}</div>}
+        <div class="rv-meta">
+          {release.event && <span>{t('{event} 首发', { event: release.event })}</span>}
+          {chosen?.withTracks && <span>{[t('{n} 首', { n: chosen.lines.length }), total ? formatClock(total) : null].filter(Boolean).join(' · ')}</span>}
+          {eraHref ? <a class="ul" href={eraHref}>{t('{era} 名义', { era: release.era_name })}</a> : <span>{t('{era} 名义', { era: release.era_name })}</span>}
+        </div>
+        {view.editions.length > 0 && (
+          <div class="rv-actions">
+            {playable && (
+              <>
+                <button type="button" class="btn p big" data-play-all="#tracks" data-order="order" aria-label={t('播放全部')} title={t('播放全部')}><Icon name="play" size={24} /></button>
+                <button type="button" class="btn s round" data-play-all="#tracks" data-order="shuffle" aria-label={t('随机播放')} title={t('随机播放')}><Icon name="shuffle" size={18} /></button>
+              </>
             )}
-            <p class="muted" style="font-size:12px">{t('= 完全相同　≈ 同一母带　△ 重新混音或母带　◐ 部分相同　≠ 不同录音　+ 这一版新增')}</p>
-          </section>
-        )}
-
-        {chosen && (
-          <>
-            <div class:list={['ed-head', { 'ed-video': chosen.videos.length > 0 }]}>
-              {chosen.videos.length > 0 ? (
-                <div class="lead">
-                  {chosen.videos.map((v, i) => (
-                    <figure data-lead={i} hidden={i > 0}>
-                      <video controls preload="none" poster={v.poster ?? undefined} playsinline width={v.width ?? undefined} height={v.height ?? undefined}>
-                        {v.sources.map((s) => <source src={s.src} type={s.type} />)}
-                      </video>
-                      <figcaption>{v.name}</figcaption>
-                    </figure>
+            <button type="button" class="btn s round" data-copy-link aria-label={t('复制链接')} title={t('复制链接')} data-done={t('已复制链接')}><Icon name="link" size={18} /></button>
+            {view.editions.length > 1 && chosen && (
+              <details class="rv-pick" data-dropdown>
+                <summary><span class="muted">{t('版本')}</span><b>{chosenNav?.tracks ? `${chosen.name} · ${t('{n} 首', { n: chosenNav.tracks })}` : chosen.name}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="rv-menu">
+                  {view.editions.map((e) => (
+                    <a href={editionHref(e.id)} aria-current={chosen.id === e.id ? 'true' : undefined}>
+                      {e.cover ? <img src={e.cover} alt="" loading="lazy" /> : <span class="rv-blank"></span>}
+                      <span class="rv-text"><b>{e.name}</b><span>{[e.sub, e.tracks ? t('{n} 首', { n: e.tracks }) : null].filter(Boolean).join(' · ')}</span></span>
+                      {chosen.id === e.id && <svg class="rv-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
+                    </a>
                   ))}
                 </div>
-              ) : (
-                <div>
-                  {chosen.covers[0] ? <img class="cover" id="big-cover" src={chosen.covers[0].src} alt="" width="640" height="640" fetchpriority="high" /> : <div class="nocover">{t('无封面')}</div>}
-                  {chosen.covers.length > 1 && (
-                    <div class="thumbs">
-                      {chosen.covers.map((c, i) => <button type="button" class:list={{ on: i === 0 }} data-cover={c.src} title={t('用于 {n} 首', { n: c.n })}><img src={c.src} alt="" /></button>)}
-                    </div>
-                  )}
-                </div>
-              )}
-              <div>
-                <div class="ed-kind">{chosen.name}</div>
-                <div class="ed-title">{chosen.albumTitle}</div>
-                <div class="sub">
-                  {chosen.subline}
-                  {chosen.status === 'partial' && <> · <span class="muted">{t('部分缺档')}</span></>}
-                </div>
-                {chosen.credits.length > 0 && <dl class="credits">{chosen.credits.map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>}
-                {chosen.description && (
-                  <p class="description">
-                    {chosen.descriptionOriginal && <span class="original-mark">{t('原文')}</span>}
-                    {chosen.description}
-                  </p>
-                )}
-                {chosen.note && <p class="description">{chosen.note}</p>}
-                <div class="actions">
-                  {chosen.lines.some((l) => l.sources) && <button type="button" class="primary" data-play-all="#tracks">{t('▶ 播放全部')}</button>}
-                  {chosen.download
-                    ? <a href={chosen.download}>{chosen.withTracks ? t('下载本版（带标签）') : t('下载本版')}</a>
-                    : chosen.downloadable && <button type="button" disabled title={t('下载将随注册功能开放')}>{t('登录后下载')}</button>}
-                  {chosen.musicbrainz && <a href={chosen.musicbrainz} target="_blank" rel="noopener">MusicBrainz ↗</a>}
-                  {chosen.bandcamp && <a href={chosen.bandcamp} target="_blank" rel="noopener">Bandcamp ↗</a>}
-                </div>
-              </div>
-            </div>
-
-            {chosen.videos.length > 1 && (
-              <div class="lead-list">
-                {chosen.videos.map((v, i) => (
-                  <button type="button" class:list={{ on: i === 0 }} data-show={i} aria-pressed={i === 0 ? 'true' : 'false'}>
-                    {v.poster ? <img src={v.poster} alt="" loading="lazy" /> : <span class="blank"></span>}
-                    <span class="text">
-                      <span class="name">{v.name}</span>
-                      <span class="meta">{[v.seconds ? formatClock(v.seconds) : null, v.spec].filter(Boolean).join(' · ')}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+              </details>
             )}
-
-            {chosen.withTracks && (
-              <section>
-                <h2 class="sec">{t('曲目')}</h2>
-                <table id="tracks" class="tracks" data-queue>
-                  <tbody>
-                    {chosen.lines.map((l) => (
-                      <tr data-track={l.sources ? item(l) : undefined} data-file={l.file ?? undefined}>
-                        <td class="n">{chosen.multiDisc ? `${l.disc}-` : ''}{String(l.position).padStart(2, '0')}</td>
-                        {chosen.differentCovers && <td class="cv">{l.cover ? <img src={l.cover} alt="" loading="lazy" /> : null}</td>}
-                        <td>
-                          {l.song ? <a class="song" href={l.song}>{l.title}</a> : l.title}
-                          {l.clip && <span class="clip-mark" title={t('只能试听这一段')}>{t('试听 {from}–{to}', { from: formatClock(l.clip[0]), to: formatClock(l.clip[1]) })}</span>}
-                          {l.preparing && <span class="clip-mark muted">{t('试听准备中')}</span>}
-                          {l.sub && <div class="tsub">{l.sub}</div>}
-                        </td>
-                        <td class="time">{l.seconds ? formatClock(l.seconds) : ''}</td>
-                        <td class="play">{l.sources ? <button type="button" class="play" data-play aria-label={t('播放 {title}', { title: l.title })}><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg></button> : null}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!chosen.lines.some((l) => l.sources)
-                  ? <p class="muted">{chosen.withheld ? t('这个版本的音频暂不公开，只列出曲目。') : t('这个版本的音频还没有收录，只列出曲目。')}</p>
-                  : chosen.withheld > 0 && <p class="muted">{t('其中 {n} 首的音频暂不公开。', { n: chosen.withheld })}</p>}
-              </section>
-            )}
-
-            {!chosen.withTracks && chosen.videos.length === 0 && !chosen.attachments && (
-              <p class="muted">{chosen.hidden ? t('这个版本的文件暂不公开。') : t('这个版本还没有收录文件。')}</p>
-            )}
-
-            {chosen.attachments && (
-              <section>
-                <h2 class="sec">{chosen.withTracks ? t('附件') : t('文件')}</h2>
-                <AttachedFiles folder={chosen.attachments} track={item} />
-              </section>
-            )}
-          </>
+            {view.editions.length > 1 && editionsHref && <a class="more acc" href={editionsHref}>{t('对照全部 {n} 个版本 →', { n: view.editions.length })}</a>}
+          </div>
         )}
       </div>
     </div>
-  )}
-</main>
+  </section>
+
+  <div class="wrap rv-main">
+    {view.editions.length === 0 && <p class="muted">{t('这个作品还没有已收录的版本。')}</p>}
+
+    {compare && (
+      <section class="rv-compare">
+        <h2 class="sec-title">{t('版本对照')}</h2>
+        {compare.rows.length === 0 ? <p class="muted">{t('还没有可以对照的曲目表。')}</p> : (
+          <div class="compare">
+            <table>
+              <thead><tr><th></th>{compare.editions.map((e) => <th><a href={editionHref(e.id)}>{view.compareNames.get(e.id) ?? e.name}</a><div class="muted">{e.catalog_no ?? ''}</div></th>)}</tr></thead>
+              <tbody>
+                {compare.rows.map(({ label, cells }) => (
+                  <tr>
+                    <td>{label}</td>
+                    {cells.map((c) => (
+                      <td class={c ? `r-${c.relation}` : ''} title={c ? t(RELATION_TEXT[c.relation]) : t('这一版没有')}>
+                        {c ? `${c.position ?? '·'} ${RELATION_MARK[c.relation]}${c.relation === 'part' && c.share !== undefined ? ` ${Math.round(c.share * 100)}%` : ''}` : '—'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p class="muted" style="font-size:12px">{t('= 完全相同　≈ 同一母带　△ 重新混音或母带　◐ 部分相同　≠ 不同录音　+ 这一版新增')}</p>
+      </section>
+    )}
+
+    {chosen && (
+      <div class="rv-cols">
+        <section class="rv-tracks" aria-label={t('曲目')}>
+          {chosen.videos.length > 1 && (
+            <div class="lead-list">
+              {chosen.videos.map((v, i) => (
+                <button type="button" class:list={{ on: i === 0 }} data-show={i} aria-pressed={i === 0 ? 'true' : 'false'}>
+                  {v.poster ? <img src={v.poster} alt="" loading="lazy" /> : <span class="blank"></span>}
+                  <span class="text">
+                    <span class="name">{v.name}</span>
+                    <span class="meta">{[v.seconds ? formatClock(v.seconds) : null, v.spec].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {chosen.withTracks && (
+            <div class="scroll-x">
+              <table id="tracks" class="tl tracks" data-queue>
+                <thead><tr><th scope="col" class="n">#</th><th scope="col">{t('标题')}</th><th scope="col" class="oth">{t('其他录音')}</th><th scope="col" class="time">{t('时长')}</th></tr></thead>
+                <tbody>
+                  {chosen.lines.map((l) => (
+                    <tr data-track={l.sources ? item(l) : undefined} data-file={l.file ?? undefined}>
+                      <td class="n">
+                        {l.sources ? (
+                          <button type="button" class="tn" data-play aria-label={t('播放 {title}', { title: l.title })}>
+                            <span class="mono num">{chosen.multiDisc ? `${l.disc}-` : ''}{pad(l.position)}</span>
+                            <Icon name="play" size={14} class="i-play" />
+                            <Icon name="pause" size={14} class="i-pause" />
+                            <Icon name="bars" size={16} class="i-now" />
+                          </button>
+                        ) : <span class="mono num">{chosen.multiDisc ? `${l.disc}-` : ''}{pad(l.position)}</span>}
+                      </td>
+                      <th scope="row">
+                        <span class="tt">
+                          {chosen.differentCovers && l.cover && <img class="tcv" src={l.cover} alt="" loading="lazy" />}
+                          <span>
+                            {l.title}
+                            {l.clip && <span class="tag acc clip" title={t('只能试听这一段')}>{t('试听 {from}–{to}', { from: formatClock(l.clip[0]), to: formatClock(l.clip[1]) })}</span>}
+                            {l.preparing && <span class="tag clip">{t('试听准备中')}</span>}
+                            {(l.onlyIn || l.sub) && <span class="tsub">{[l.onlyIn ? t('仅 {editions}', { editions: l.onlyIn.join(t('、')) }) : null, l.sub].filter(Boolean).join(' · ')}</span>}
+                          </span>
+                        </span>
+                      </th>
+                      <td class="oth">{l.song && (l.others > 0 ? <a class="chip" href={l.song}>{t('另有 {n} 个录音', { n: l.others })}</a> : <a class="chip quiet" href={l.song}>{t('乐曲页')}</a>)}</td>
+                      <td class="time mono">{l.seconds ? formatClock(l.seconds) : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {chosen.withTracks && (!chosen.lines.some((l) => l.sources)
+            ? <p class="muted note">{chosen.withheld ? t('这个版本的音频暂不公开，只列出曲目。') : t('这个版本的音频还没有收录，只列出曲目。')}</p>
+            : chosen.withheld > 0 && <p class="muted note">{t('其中 {n} 首的音频暂不公开。', { n: chosen.withheld })}</p>)}
+          {!chosen.withTracks && chosen.videos.length === 0 && !chosen.attachments && (
+            <p class="muted note">{chosen.hidden ? t('这个版本的文件暂不公开。') : t('这个版本还没有收录文件。')}</p>
+          )}
+          {!chosen.withTracks && chosen.attachments && (
+            <section class="rv-files">
+              <h2 class="kick">{t('文件')}</h2>
+              <AttachedFiles folder={chosen.attachments} track={item} />
+            </section>
+          )}
+        </section>
+
+        <aside class="rv-side">
+          <section>
+            <h2 class="kick">{chosen.name}</h2>
+            <p class="ed-line">{[chosen.albumTitle !== release.title ? chosen.albumTitle : null, chosen.subline].filter(Boolean).join(' · ')}{chosen.status === 'partial' && <> · <span class="muted">{t('部分缺档')}</span></>}</p>
+          </section>
+          {(chosen.description || chosen.note) && (
+            <section>
+              <h2 class="kick">{t('本站备注')}</h2>
+              {chosen.description && <p class="prose">{chosen.descriptionOriginal && <span class="tag">{t('原文')}</span>} {chosen.description}</p>}
+              {chosen.note && <p class="prose">{chosen.note}</p>}
+            </section>
+          )}
+          {chosen.credits.length > 0 && (
+            <section>
+              <h2 class="kick">{t('制作')}</h2>
+              <dl class="credits">{chosen.credits.map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>
+            </section>
+          )}
+          {chosen.withTracks && chosen.attachments && (
+            <section class="rv-files side">
+              <h2 class="kick">{t('附件')}</h2>
+              <AttachedFiles folder={chosen.attachments} track={item} />
+            </section>
+          )}
+          {(view.pages.length > 0 || chosen.musicbrainz || chosen.bandcamp || chosen.download || chosen.downloadable) && (
+            <section>
+              <h2 class="kick">{t('链接')}</h2>
+              <div class="links">
+                {view.pages.map((l) => <a class="fc" href={l.href} target="_blank" rel="noopener">{l.label} ↗</a>)}
+                {chosen.bandcamp && <a class="fc" href={chosen.bandcamp} target="_blank" rel="noopener">Bandcamp ↗</a>}
+                {chosen.musicbrainz && <a class="fc" href={chosen.musicbrainz} target="_blank" rel="noopener">MusicBrainz ↗</a>}
+                {chosen.download && <a class="fc" href={chosen.download}>{chosen.withTracks ? t('下载本版（带标签）') : t('下载本版')}</a>}
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
+    )}
+
+    {Astro.slots.has('after') && <section class="section"><slot name="after" /></section>}
+  </div>
+</div>
 <dialog class="lightbox" id="lightbox"></dialog>
 
 <style is:global>
-  .release { max-width: 1240px; margin: 0 auto; padding: 20px 16px; }
-  .release .kicker { color: var(--muted); font-size: 14px; }
-  .release .kicker a { color: inherit; }
-  .release h1 { margin: 2px 0 2px; font-size: 30px; line-height: 1.25; }
-  .release .sub { color: var(--muted); }
-  .release-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 14px; }
-  .release .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; margin-top: 20px; align-items: start; }
-  .release nav.editions { position: sticky; top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-  .release nav.editions h2 { font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 500; }
-  .release nav.editions a { display: grid; grid-template-columns: 44px 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; color: var(--ink); text-decoration: none; }
-  .release nav.editions a:hover { background: var(--now); }
-  .release nav.editions a.on { background: var(--now); box-shadow: inset 3px 0 0 var(--accent); }
-  .release nav.editions .thumb { position: relative; display: block; width: 44px; height: 44px; }
-  .release nav.editions img, .release nav.editions .blank { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; background: var(--blank); display: block; }
-  .release nav.editions .badge { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; border-radius: 50%; background: rgb(0 0 0 / 0.62); color: #fff; display: grid; place-items: center; }
-  .release nav.editions .badge svg { width: 10px; height: 10px; fill: currentColor; margin-left: 1px; }
-  .release nav.editions .name { font-size: 14px; line-height: 1.35; }
-  .release nav.editions .meta { font-size: 12px; color: var(--muted); }
-  .release nav.editions hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
-  .release nav.editions .compare-link .blank { display: grid; place-items: center; color: var(--muted); background: none; }
-  .release .ed-head { display: grid; grid-template-columns: minmax(200px, 360px) 1fr; gap: 28px; align-items: start; }
-  .release .cover { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--blank); display: block; box-shadow: 0 6px 22px rgb(0 0 0 / 0.14); }
-  .release .nocover { width: 100%; aspect-ratio: 1; border-radius: 8px; background: var(--blank); display: grid; place-items: center; color: var(--muted); }
-  .release .thumbs { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-  .release .ed-head.ed-video { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .release { position: relative; }
+  .rv-top { overflow: hidden; }
+  .rv-glow img { left: -10%; right: auto; top: -30%; width: 70%; height: 150%; filter: blur(120px); }
+  .rv-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 46%, transparent) 0%, color-mix(in srgb, var(--bg) 66%, transparent) 60%, var(--bg) 100%); }
+  .rv-hero { padding-top: 48px; padding-bottom: 56px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 40px 56px; }
+  .rv-art { flex: 0 1 420px; min-width: 280px; position: relative; }
+  .rv-stack { position: relative; }
+  .rv-sheet { position: absolute; aspect-ratio: 1; border-radius: 14px; background: var(--fill); }
+  .rv-sheet.one { left: 4%; top: 1%; width: 94%; box-shadow: inset 0 0 0 1px var(--line2); transform: rotate(4deg); }
+  .rv-sheet.two { left: 6%; top: 3%; width: 92%; box-shadow: inset 0 0 0 1px var(--line); transform: rotate(-5deg); }
+  .rv-cover { position: relative; display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 14px; box-shadow: var(--sh2); background: var(--fill); }
+  .rv-cover.none { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 10%; background: linear-gradient(160deg, var(--fill2), var(--fill)); box-shadow: inset 0 0 0 1px var(--line2), var(--sh2); }
+  .rv-cover.none .serif { font-size: 40px; font-weight: 600; line-height: 1.05; overflow-wrap: anywhere; }
+  .rv-cover.none i { font-style: normal; font-size: 12px; color: var(--muted); }
+  .rv-badge { position: absolute; left: 14px; bottom: 14px; height: 30px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 84%, transparent); font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .release .thumbs { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; position: relative; }
+  .release .thumbs button { border: 2px solid transparent; padding: 0; border-radius: 8px; background: none; cursor: pointer; }
+  .release .thumbs button.on { border-color: var(--accent); }
+  .release .thumbs img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; display: block; }
+  .rv-text { flex: 1 1 520px; min-width: 0; }
+  .rv-kick { margin-top: 18px; font-size: 12px; letter-spacing: 0.16em; color: var(--accent); }
+  .rv-text h1 { margin: 10px 0 0; font-size: 96px; font-weight: 600; line-height: 0.92; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .rv-sub { margin-top: 6px; font-size: 34px; font-style: italic; font-weight: 500; color: var(--ink2); line-height: 1.2; }
+  .rv-meta { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--ink2); }
+  .rv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 26px; }
+  .rv-actions .btn.big { box-shadow: var(--sh1); }
+  .rv-pick { position: relative; }
+  .rv-pick summary { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px 0 18px; border-radius: 999px; background: var(--fill); font-size: 14px; cursor: pointer; list-style: none; user-select: none; }
+  .rv-pick summary::-webkit-details-marker { display: none; }
+  .rv-pick summary:hover, .rv-pick[open] summary { background: var(--fill2); }
+  .rv-pick summary b { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-pick summary svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+  .rv-pick[open] summary svg { transform: rotate(180deg); }
+  .rv-menu { position: absolute; left: 0; top: calc(100% + 8px); z-index: 30; width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 40px)); max-height: min(60vh, 480px); overflow-y: auto; padding: 6px; border-radius: 16px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); }
+  .rv-menu a { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; }
+  .rv-menu a:hover { background: var(--fill); }
+  .rv-menu a[aria-current] { background: var(--fill2); }
+  .rv-menu img, .rv-blank { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--fill); }
+  .rv-text { flex: 1; min-width: 0; display: grid; }
+  .rv-text b { font-size: 14px; overflow-wrap: anywhere; }
+  .rv-text span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .rv-check { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .acc { color: var(--accent); }
+
+  .rv-main { padding-top: 8px; }
+  .rv-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px; }
+  .rv-tracks { flex: 999 1 680px; min-width: 0; }
+  .scroll-x { overflow-x: auto; }
+  .tracks { min-width: 520px; }
+  .tracks th.n, .tracks td.n { width: 7%; padding-left: 16px; }
+  .tracks .oth { width: 19%; }
+  .tracks .time { width: 13%; text-align: right; padding-right: 16px; font-size: 13px; color: var(--muted); }
+  .tracks tbody th { font-weight: 600; }
+  .tt { display: flex; align-items: center; gap: 12px; }
+  .tcv { width: 36px; height: 36px; border-radius: 4px; object-fit: cover; flex: none; }
+  .clip { margin-left: 8px; vertical-align: 1px; }
+  .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--fill); font-size: 12px; font-weight: 700; color: var(--ink2); white-space: nowrap; }
+  .chip:hover { background: var(--fill2); color: var(--ink); }
+  .chip.quiet { background: none; color: var(--muted); font-weight: 600; opacity: 0; }
+  .tracks tr:hover .chip.quiet { opacity: 1; }
+  .note { margin: 14px 0 0; font-size: 14px; }
+  .rv-side { flex: 1 1 300px; min-width: 0; display: grid; gap: 32px; }
+  .rv-side h2.kick, .rv-files h2.kick { margin: 0 0 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.16em; }
+  .ed-line { margin: 0; font-size: 14px; color: var(--ink2); }
+  .prose { margin: 0 0 10px; font-size: 14px; color: var(--ink2); line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
+  .credits { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
+  .credits dt { color: var(--muted); }
+  .credits dd { margin: 0; color: var(--ink2); overflow-wrap: anywhere; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* An edition of videos only. */
   .release .lead figure { margin: 0; }
-  .release .lead video { width: 100%; height: auto; max-height: 72vh; background: #000; border-radius: 8px; display: block; box-shadow: 0 6px 22px rgb(0 0 0 / 0.14); }
+  .release .lead video { width: 100%; height: auto; max-height: 72vh; background: #000; border-radius: 14px; display: block; box-shadow: var(--sh2); }
   .release .lead figcaption { color: var(--muted); font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
-  .release .lead-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 20px; }
-  .release .lead-list button { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 0 0 8px; overflow: hidden; text-align: left; cursor: pointer; font: inherit; }
-  .release .lead-list button:hover { border-color: var(--muted); }
-  .release .lead-list button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .release .lead-list img, .release .lead-list .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--blank); display: block; margin-bottom: 6px; }
+  .release .lead-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .release .lead-list button { display: flex; flex-direction: column; gap: 2px; border: 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); border-radius: 12px; padding: 0 0 8px; overflow: hidden; text-align: left; cursor: pointer; font: inherit; }
+  .release .lead-list button.on { box-shadow: inset 0 0 0 2px var(--accent); }
+  .release .lead-list img, .release .lead-list .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--fill); display: block; margin-bottom: 6px; }
   .release .lead-list .text { display: grid; gap: 2px; padding: 0 10px; min-width: 0; }
   .release .lead-list .name { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
   .release .lead-list .meta { font-size: 12px; color: var(--muted); }
-  .release .thumbs button { border: 2px solid transparent; padding: 0; border-radius: 6px; background: none; cursor: pointer; }
-  .release .thumbs button.on { border-color: var(--accent); }
-  .release .thumbs img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; display: block; }
-  .release .ed-kind { color: var(--accent); font-weight: 600; }
-  .release .ed-title { font-size: 26px; margin: 2px 0 6px; line-height: 1.3; }
-  .release dl.credits { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 12px 0; }
-  .release dl.credits dt { color: var(--muted); }
-  .release dl.credits dd { margin: 0; }
-  .release .description { white-space: pre-wrap; }
-  .release .original-mark { display: inline-block; font-size: 11px; line-height: 1; padding: 3px 5px; margin-right: 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); vertical-align: 2px; }
-  .release .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .release .actions a, .release .actions button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px; padding: 7px 14px; text-decoration: none; cursor: pointer; font: inherit; }
-  .release .actions button:disabled { cursor: not-allowed; color: var(--muted); }
-  .release .actions .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  .release section { margin-top: 30px; }
-  .release h2.sec { font-size: 18px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 0 0 4px; }
-  .release table { width: 100%; border-collapse: collapse; }
-  .release td, .release th { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
-  .release td.n { width: 3.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .release td.cv { width: 42px; } .release td.cv img { width: 36px; height: 36px; object-fit: cover; border-radius: 3px; display: block; }
-  .release td.time { width: 4.5em; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-  .release td.play { width: 3.4em; text-align: right; }
-  .release a.song { color: inherit; text-decoration: none; }
-  .release a.song:hover { text-decoration: underline; }
-  .release .tsub { color: var(--muted); font-size: 13px; }
-  .release .clip-mark { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; color: var(--accent); white-space: nowrap; vertical-align: 1px; }
-  .release .clip-mark.muted { color: var(--muted); }
-  .release button.play { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; display: inline-grid; place-items: center; padding: 0; }
-  .release button.play svg { width: 16px; height: 16px; fill: currentColor; }
-  .release button.play .i-pause, .release .playing button.play .i-play { display: none; }
-  .release .playing button.play .i-pause { display: block; }
-  .release tr.now td, .release .at-row.now { background: var(--now); }
-  .release .now button.play { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  /* 附件 (components/site/AttachedFiles.astro): rows of one grid, so the columns line up at every depth. */
-  .release .at-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 7.5em 6em 6.5em; gap: 8px; align-items: center; min-height: 40px; padding: 4px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
-  .release .at-in { padding-left: 20px; }
-  .release summary.at-row { cursor: pointer; list-style: none; }
-  .release summary.at-row::-webkit-details-marker { display: none; }
-  .release summary.at-row:hover { background: var(--now); }
-  .release .at-ic { display: flex; justify-content: flex-end; gap: 2px; color: var(--muted); }
-  .release .at-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
-  .release .at-ic svg.at-chev { width: 14px; height: 18px; transition: transform 0.12s; }
-  .release details[open] > summary .at-chev { transform: rotate(90deg); }
-  .release .at-name { overflow-wrap: anywhere; }
-  .release .at-info, .release .at-size { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .release .at-act { display: flex; justify-content: flex-end; align-items: center; gap: 10px; white-space: nowrap; }
-  .release .muted { color: var(--muted); }
-  .release .compare { overflow-x: auto; }
-  .release .compare td, .release .compare th { font-size: 12px; white-space: nowrap; text-align: center; }
+
+  /* 版本对照 in the admin's preview (the public site has its own page). */
+  .rv-compare { margin-bottom: 40px; }
+  .release .compare { overflow-x: auto; margin-top: 16px; }
+  .release .compare table { border-collapse: collapse; width: 100%; }
+  .release .compare td, .release .compare th { font-size: 12px; white-space: nowrap; text-align: center; padding: 6px; border-bottom: 1px solid var(--line); }
   .release .compare td:first-child, .release .compare th:first-child { text-align: left; white-space: normal; }
   .release .r-new { background: var(--r-new); } .release .r-same, .release .r-master { background: var(--r-same); } .release .r-remix { background: var(--r-remix); } .release .r-part { background: var(--r-part); } .release .r-other { background: var(--r-other); }
+
+  /* 附件 (components/site/AttachedFiles.astro). */
+  .release .at-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; min-height: 52px; padding: 6px 10px; margin: 0 -10px; border-radius: 10px; font-size: 14px; }
+  .release .at-row:hover { background: var(--fill); }
+  .release .at-in { padding-left: 14px; border-left: 1px solid var(--line); margin-left: 4px; }
+  .release summary.at-row { cursor: pointer; list-style: none; }
+  .release summary.at-row::-webkit-details-marker { display: none; }
+  .release .at-ic { color: var(--muted); display: flex; }
+  .release .at-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+  .release .at-ic svg.at-chev { display: none; }
+  .release .at-main { display: grid; min-width: 0; line-height: 1.35; }
+  .release .at-name { font-weight: 700; overflow-wrap: anywhere; }
+  .release .at-info { font-size: 12px; color: var(--muted); }
+  .release .at-size { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .release .at-act { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .release .at-act:empty { display: none; }
+  .release .at-act a:hover { text-decoration: underline; }
+  .release .at-act button.play { width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--fill2); color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; }
+  .release .at-act button.play svg { width: 14px; height: 14px; fill: currentColor; }
+  .release .at-act button.play .i-pause, .release .playing .at-act button.play .i-play { display: none; }
+  .release .playing .at-act button.play .i-pause { display: block; }
+  .release .at-row.now { background: var(--fill2); }
+  .release .clip-mark { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: 11px; color: var(--accent); white-space: nowrap; vertical-align: 1px; font-weight: 600; }
+  .release .clip-mark.muted { color: var(--muted); background: var(--fill); }
+
   .lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
   .lightbox::backdrop { background: rgb(0 0 0 / 0.8); }
   .lightbox img { max-width: 94vw; max-height: 90vh; display: block; }
   .lightbox video { max-width: 94vw; max-height: 90vh; display: block; background: #000; }
-  .lightbox pre { background: var(--card); color: var(--ink); padding: 16px; max-width: 90vw; max-height: 86vh; overflow: auto; white-space: pre-wrap; margin: 0; border-radius: 8px; font-size: 13px; }
-  @media (max-width: 860px) {
-    .release .layout { grid-template-columns: 1fr; gap: 14px; }
-    .release nav.editions { position: static; display: flex; align-items: flex-start; gap: 6px; overflow-x: auto; padding: 0; border: 0; border-radius: 0; background: none; scrollbar-width: none; }
-    .release nav.editions h2, .release nav.editions hr, .release nav.editions .meta, .release nav.editions .thumb, .release nav.editions .compare-link .blank, .release nav.editions br { display: none; }
-    .release nav.editions a { display: block; white-space: nowrap; border: 1px solid var(--line); border-radius: 18px; padding: 4px 12px; background: var(--card); flex: none; }
-    .release nav.editions a.on { background: var(--accent); color: var(--on-accent); box-shadow: none; border-color: var(--accent); }
-    .release .ed-head { grid-template-columns: 1fr; gap: 14px; }
-    .release .ed-head .cover, .release .ed-head .nocover { max-width: 360px; }
-    .release h1 { font-size: 24px; }
-    .release td.cv { display: none; }
-    .release .lead-list { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; }
-    .release .lead-list button { flex-direction: row; align-items: center; padding: 0; }
-    .release .lead-list img, .release .lead-list .blank { width: 112px; flex: none; margin: 0; }
-    .release .at-row { grid-template-columns: 40px minmax(0, 1fr) 5.5em auto; }
-    .release .at-info { display: none; }
-    .release .at-in { padding-left: 12px; }
+  .lightbox pre { background: var(--rs); color: var(--ink); padding: 16px; max-width: 90vw; max-height: 86vh; overflow: auto; white-space: pre-wrap; margin: 0; border-radius: 12px; font-size: 13px; }
+  @media (max-width: 900px) {
+    .rv-hero { padding-top: 16px; padding-bottom: 32px; gap: 24px; }
+    .rv-art { flex: 1 1 100%; min-width: 0; max-width: 340px; margin: 0 auto; }
+    .rv-text h1 { font-size: 52px; }
+    .rv-sub { font-size: 24px; }
+    .tracks { min-width: 0; }
+    .tracks .oth { display: none; }
+    .tracks thead { display: none; }
+    .rv-pick summary b { max-width: 170px; }
+    .rv-menu { max-width: none; }
+  }
+  @media (max-width: 560px) {
+    .rv-text h1 { font-size: 44px; }
   }
 </style>
 
 <script>
+  // The edition menu (版本): the page's top clips what overflows it, so the open menu is placed on the screen
+  // itself, under its button or above it when there is more room there; a click elsewhere, Escape or scrolling
+  // closes it. Without scripts it opens in place.
+  const placeMenu = (pick: HTMLDetailsElement) => {
+    const menu = pick.querySelector<HTMLElement>('.rv-menu');
+    if (!menu) return;
+    const r = pick.querySelector('summary')!.getBoundingClientRect();
+    const below = innerHeight - r.bottom - 16;
+    const above = r.top - 16;
+    const up = below < 260 && above > below;
+    const narrow = innerWidth <= 900;
+    menu.style.position = 'fixed';
+    // At least as wide as its button (min-width 100% would now be the screen's); on a phone the screen's width.
+    menu.style.width = narrow ? 'auto' : '';
+    menu.style.minWidth = narrow ? '0' : `${r.width}px`;
+    menu.style.right = narrow ? '20px' : 'auto';
+    menu.style.left = narrow ? '20px' : `${Math.max(12, Math.min(r.left, innerWidth - menu.offsetWidth - 12))}px`;
+    menu.style.top = up ? 'auto' : `${r.bottom + 8}px`;
+    menu.style.bottom = up ? `${innerHeight - r.top + 8}px` : 'auto';
+    menu.style.maxHeight = `${Math.min(480, (up ? above : below) - 8)}px`;
+  };
+  const closeMenus = (except?: Element) => {
+    for (const d of Array.from(document.querySelectorAll<HTMLDetailsElement>('details[data-dropdown][open]'))) if (d !== except) d.open = false;
+  };
+  document.addEventListener('toggle', (e) => {
+    const pick = e.target as HTMLDetailsElement;
+    if (!(pick instanceof HTMLDetailsElement) || !pick.matches('[data-dropdown]') || !pick.open) return;
+    closeMenus(pick);
+    placeMenu(pick);
+    // The chosen edition in view (the menu's own scrolling, not the page's: that would close it).
+    const menu = pick.querySelector<HTMLElement>('.rv-menu');
+    const chosen = menu?.querySelector<HTMLElement>('[aria-current]');
+    if (menu && chosen) menu.scrollTop = Math.max(0, chosen.offsetTop - (menu.clientHeight - chosen.offsetHeight) / 2);
+  }, true);
+  // pointerdown: a phone sends no click for a tap on nothing (iOS).
+  document.addEventListener('pointerdown', (e) => {
+    if (!(e.target as HTMLElement).closest('details[data-dropdown]')) closeMenus();
+  });
+  document.addEventListener('keydown', (e) => {
+    const open = document.querySelector<HTMLDetailsElement>('details[data-dropdown][open]');
+    if (e.key !== 'Escape' || !open) return;
+    open.open = false;
+    open.querySelector('summary')?.focus();
+  });
+  addEventListener('scroll', () => closeMenus(), { passive: true });
+  addEventListener('resize', () => closeMenus());
+  document.addEventListener('astro:before-preparation', () => closeMenus());
+
   // Once per visit (pages may be swapped in place by the public site's router), so everything listens on
   // the document. Tracks are played by components/Player.astro.
   //
@@ -330,7 +463,7 @@ const item = (l: Pick<Line, 'file' | 'title' | 'sub' | 'cover' | 'sources'>) => 
       document.querySelectorAll('[data-cover]').forEach((x) => x.classList.toggle('on', x === thumb));
       return;
     }
-    // An edition of several videos: the list below the information puts one in the player above.
+    // An edition of several videos: the list puts one in the player at the top.
     const show = target.closest<HTMLButtonElement>('[data-show]');
     if (show) {
       let shown: HTMLElement | null = null;

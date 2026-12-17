@@ -1,0 +1,186 @@
+---
+// 乐曲索引 (设计文档「公开站方案 · 2026-12 改版」): every song with a public recording — how many recordings
+// (re-recordings, arrangements, long versions, game versions are one song), when it first appeared and in which
+// work. Filters: several recordings, in a music game, with lyrics; sorted by recordings, date or title. The
+// filter box narrows the rows in the page; the first rows show, the rest behind 显示更多.
+import Site from '../../../layouts/Site.astro';
+import Icon from '../../../components/site/Icon.astro';
+import Sky from '../../../components/site/Sky.astro';
+import { publicDb } from '../../../lib/db';
+import { isSiteLang } from '../../../lib/i18n';
+import { pagesFor } from '../../../lib/public/paths';
+import { fold } from '../../../lib/public/fold';
+import { songsIndex, type SongIndexRow } from '../../../lib/public/songs';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const pages = pagesFor(lang);
+const all = await songsIndex(publicDb());
+const q = Astro.url.searchParams;
+const FILTERS = { multi: (s: SongIndexRow) => s.recordings > 1, games: (s: SongIndexRow) => s.games > 0, lyrics: (s: SongIndexRow) => s.lyrics } as const;
+type Filter = keyof typeof FILTERS;
+const filter = (Object.keys(FILTERS) as Filter[]).includes(q.get('filter') as Filter) ? (q.get('filter') as Filter) : null;
+const sort = ['new', 'old', 'title'].includes(q.get('sort') ?? '') ? q.get('sort') : null;
+const songs = (filter ? all.filter(FILTERS[filter]) : all).sort((a, b) => {
+  if (sort === 'title') return a.title.localeCompare(b.title, lang);
+  if (sort === 'new') return (b.first ?? '').localeCompare(a.first ?? '') || a.title.localeCompare(b.title, lang);
+  if (sort === 'old') return (a.first ?? '~').localeCompare(b.first ?? '~') || a.title.localeCompare(b.title, lang);
+  return b.recordings - a.recordings || (a.first ?? '~').localeCompare(b.first ?? '~');
+});
+const count = (f: Filter) => all.filter(FILTERS[f]).length;
+const link = (change: { filter?: string | null; sort?: string | null }) => pages.songs({ filter, sort, ...change });
+const multi = count('multi');
+const SHOW = 60;
+---
+
+<Site title={t('乐曲')} section="songs" description={t('同一首乐曲的不同录音（重录、改编、长版、音游版）归在一起。')}>
+  <section class="top">
+    <Sky name="delphinus" />
+    <div class="wrap pg-head">
+      <div>
+        <h1 class="pg-title">{t('乐曲')}</h1>
+        <p class="lead">{t('同一首乐曲的不同录音（重录、改编、长版、音游版）')}</p>
+      </div>
+      <div class="tools">
+        <button type="button" class="btn p" data-play-random><Icon name="shuffle" size={17} />{t('随机一首')}</button>
+        <form method="get" class="sorter" data-auto-submit action={pages.songs()}>
+          {filter && <input type="hidden" name="filter" value={filter} />}
+          <label><span class="muted">{t('排序')}</span>
+            <select name="sort">
+              <option value="" selected={!sort}>{t('录音最多')}</option>
+              <option value="new" selected={sort === 'new'}>{t('首次发表（新→旧）')}</option>
+              <option value="old" selected={sort === 'old'}>{t('首次发表（旧→新）')}</option>
+              <option value="title" selected={sort === 'title'}>{t('标题')}</option>
+            </select>
+          </label>
+          <noscript><button class="fc" type="submit">{t('排序')}</button></noscript>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="bar-row">
+      <nav class="chips" aria-label={t('筛选')}>
+        <a class="fc" href={link({ filter: null })} aria-current={!filter ? 'true' : undefined}>{t('全部')} <span class="n">{all.length}</span></a>
+        <a class="fc" href={link({ filter: 'multi' })} aria-current={filter === 'multi' ? 'true' : undefined}>{t('有多个录音')} <span class="n">{multi}</span></a>
+        <a class="fc" href={link({ filter: 'games' })} aria-current={filter === 'games' ? 'true' : undefined}>{t('音游收录')} <span class="n">{count('games')}</span></a>
+        <a class="fc" href={link({ filter: 'lyrics' })} aria-current={filter === 'lyrics' ? 'true' : undefined}>{t('有歌词')} <span class="n">{count('lyrics')}</span></a>
+      </nav>
+      <label class="narrow">
+        <Icon name="search" size={16} />
+        <span class="sr">{t('在乐曲中筛选')}</span>
+        <input type="search" placeholder={t('在乐曲中筛选')} data-narrow="#song-rows" autocomplete="off" />
+      </label>
+    </div>
+
+    {songs.length === 0 ? <p class="empty">{t('没有符合条件的乐曲。')}</p> : (
+      <div class="scroll-x">
+        <table class="tl songs">
+          <thead><tr><th scope="col" class="c-song">{t('乐曲')}</th><th scope="col" class="c-rec">{t('录音')}</th><th scope="col" class="c-date">{t('首次发表')}</th><th scope="col" class="c-work">{t('首次收录于')}</th><th scope="col" class="c-play"><span class="sr">{t('播放')}</span></th></tr></thead>
+          <tbody id="song-rows">
+            {songs.map((s, i) => (
+              <tr data-text={fold(s.title)} hidden={i >= SHOW} data-later={i >= SHOW ? '' : undefined}>
+                <th scope="row">
+                  <a href={pages.song(s.id)} class="ul quiet">{s.title}</a>
+                  {s.games > 0 && <span class="mono pill">{t('音游 {n}', { n: s.games })}</span>}
+                </th>
+                <td>
+                  <span class="rec"><span class="mono">{s.recordings}</span><span class="bars" aria-hidden="true">{Array.from({ length: Math.min(s.recordings, 12) }, () => <i></i>)}</span></span>
+                </td>
+                <td class="mono small">{s.first ?? ''}</td>
+                <td class="small">{s.firstWork && <a href={pages.work(s.firstWork.id)} class="ul quiet">{s.firstWork.title}</a>}</td>
+                <td class="c-play">{s.playable && <button type="button" class="ib" data-play-url={`/api/queue?song=${encodeURIComponent(s.id)}`} data-order="order" aria-label={t('播放 {title}', { title: s.title })}><Icon name="play" size={16} /></button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {songs.length > SHOW && (
+      <div class="more-row" data-more-row>
+        <span class="mono muted" data-shown-count data-total={songs.length}>{t('显示 {n} / {total}', { n: SHOW, total: songs.length })}</span>
+        <button type="button" class="btn o" data-show-more="#song-rows">{t('显示更多')}</button>
+      </div>
+    )}
+    <p class="empty" data-narrow-empty hidden>{t('没有符合条件的乐曲。')}</p>
+  </div>
+</Site>
+
+<style>
+  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .sorter label { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 700; }
+  .sorter select { border: 0; background: none; color: var(--ink); font: inherit; outline: none; height: 100%; cursor: pointer; }
+  .sorter select option { background: var(--rs); color: var(--ink); }
+  .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .narrow { margin-left: auto; display: flex; align-items: center; gap: 8px; height: 40px; width: 280px; max-width: 100%; padding: 0 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line2); color: var(--muted); }
+  .narrow input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 13px; }
+  .scroll-x { overflow-x: auto; margin-top: 22px; }
+  .songs { width: 100%; min-width: 720px; }
+  .c-song { width: 38%; } .c-rec { width: 20%; } .c-date { width: 13%; } .c-work { width: 23%; }
+  .c-play { width: 6%; text-align: right; padding-right: 14px; }
+  .songs tbody th { font-weight: 700; }
+  .quiet { text-decoration-color: transparent; }
+  .quiet:hover { text-decoration-color: currentColor; }
+  .pill { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--ink2); background: var(--fill); white-space: nowrap; }
+  .rec { display: flex; align-items: center; gap: 10px; }
+  .rec .mono { width: 20px; font-size: 13px; }
+  .bars { display: flex; gap: 2px; }
+  .bars i { width: 6px; height: 12px; border-radius: 2px; background: var(--accent); opacity: 0.85; }
+  .small { font-size: 13px; color: var(--ink2); }
+  .c-play .ib { margin-left: auto; }
+  .more-row { margin-top: 28px; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12px; }
+  @media (max-width: 900px) {
+    .pg-head { padding-top: 16px; }
+    .narrow { width: 100%; margin-left: 0; }
+    .songs { min-width: 0; }
+    .songs thead, .songs .c-date, .songs td:nth-child(3), .songs td:nth-child(4) { display: none; }
+  }
+</style>
+
+<script>
+  // The filter box narrows the rows (ignoring case and accents, as the site's search does); 显示更多 shows the next rows.
+  import { fold } from '../../../lib/public/fold';
+  const STEP = 120;
+  function counter() {
+    const label = document.querySelector<HTMLElement>('[data-shown-count]');
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('#song-rows tr'));
+    if (!label) return;
+    const shown = rows.filter((r) => !r.hidden).length;
+    label.textContent = label.textContent!.replace(/\d+(\s*\/)/, `${shown}$1`);
+    if (!rows.some((r) => r.hasAttribute('data-later') && r.hidden)) document.querySelector('[data-more-row]')?.remove();
+  }
+  document.addEventListener('click', (e) => {
+    const more = (e.target as HTMLElement).closest('[data-show-more]');
+    if (!more) return;
+    let n = 0;
+    for (const r of Array.from(document.querySelectorAll<HTMLElement>('#song-rows tr[data-later][hidden]'))) {
+      if (n++ >= STEP) break;
+      r.hidden = false;
+      r.removeAttribute('data-later');
+    }
+    counter();
+  });
+  document.addEventListener('input', (e) => {
+    const box = (e.target as HTMLElement).closest<HTMLInputElement>('[data-narrow]');
+    if (!box) return;
+    const words = fold(box.value).split(/\s+/).filter(Boolean);
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(`${box.dataset.narrow} tr`));
+    let shown = 0;
+    for (const r of rows) {
+      if (!words.length) {
+        r.hidden = r.hasAttribute('data-later');
+      } else {
+        r.hidden = !words.every((w) => r.dataset.text!.includes(w));
+      }
+      if (!r.hidden) shown += 1;
+    }
+    const more = document.querySelector<HTMLElement>('[data-more-row]');
+    if (more) more.hidden = words.length > 0;
+    const empty = document.querySelector<HTMLElement>('[data-narrow-empty]');
+    if (empty) empty.hidden = shown > 0;
+  });
+</script>

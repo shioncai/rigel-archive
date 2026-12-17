@@ -11,13 +11,24 @@ type Page = (pages: ReturnType<typeof pagesFor>) => string;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 /**
- * The public pages for search engines (named in robots.txt): the home, works and about pages and every published
- * work, each in its three languages with the others as alternates. Song pages are found through the works.
+ * The public pages for search engines (named in robots.txt): the site's own pages (home, works, songs, timeline,
+ * games, archive, about), every 名义 and series, and every published work, each in its three languages with the
+ * others as alternates. Song pages are found through the works and the song index.
  */
 export const GET: APIRoute = async ({ url }) => {
   if (SITE.noindex || (url.hostname !== env.PUBLIC_HOST && !import.meta.env.DEV)) return new Response('Not found', { status: 404 });
-  const { results } = await publicDb().prepare(`SELECT r.id FROM releases r WHERE ${PUBLIC_RELEASE} ORDER BY r.release_date DESC, r.id`).all<{ id: string }>();
-  const pages: Page[] = [(p) => p.home, (p) => p.works(), (p) => p.about, ...results.map((r): Page => (p) => p.work(r.id))];
+  const database = publicDb();
+  const [{ results }, { results: eras }] = await Promise.all([
+    database.prepare(`SELECT r.id, r.series FROM releases r WHERE ${PUBLIC_RELEASE} ORDER BY r.release_date DESC, r.id`).all<{ id: string; series: string | null }>(),
+    database.prepare(`SELECT DISTINCT r.era_id AS id FROM releases r WHERE ${PUBLIC_RELEASE}`).all<{ id: string }>(),
+  ]);
+  const series = [...new Set(results.map((r) => r.series?.trim()).filter((s): s is string => !!s && !/^(其他|other|なし|-)$/i.test(s)))];
+  const pages: Page[] = [
+    (p) => p.home, (p) => p.works(), (p) => p.songs(), (p) => p.timeline(), (p) => p.games, (p) => p.archive(), (p) => p.museum, (p) => p.about,
+    ...eras.map((e): Page => (p) => p.era(e.id)),
+    ...series.map((s): Page => (p) => `${p.series(s)}`),
+    ...results.map((r): Page => (p) => p.work(r.id)),
+  ];
   const address = (page: Page, lang: (typeof SITE_LANGS)[number]) => esc(url.origin + page(pagesFor(lang)));
   const entries = pages.flatMap((page) =>
     SITE_LANGS.map((lang) => `  <url><loc>${address(page, lang)}</loc>${SITE_LANGS.map((l) => `<xhtml:link rel="alternate" hreflang="${HTML_LANG[l]}" href="${address(page, l)}"/>`).join('')}</url>`),

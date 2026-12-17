@@ -1,0 +1,124 @@
+---
+// 系列 (设计文档「公开站方案 · 2026-12 改版」): the albums of one story (a works' series), fanned out, then in the
+// order they came out, each playable; played from the first. Under Altair.
+import Site from '../../../layouts/Site.astro';
+import Fan from '../../../components/site/Fan.astro';
+import Icon from '../../../components/site/Icon.astro';
+import Sky from '../../../components/site/Sky.astro';
+import { publicDb } from '../../../lib/db';
+import { isSiteLang } from '../../../lib/i18n';
+import { publicWorks } from '../../../lib/public/catalog';
+import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
+import { pagesFor, seriesSlug } from '../../../lib/public/paths';
+import { formatClock } from '../../../lib/release-view';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const pages = pagesFor(lang);
+const works = await publicWorks(publicDb(), { t, lang, urls: (await publicUrls()) ?? NO_MEDIA });
+const list = works.filter((w) => w.series && seriesSlug(w.series) === Astro.params.slug).sort((a, b) => (a.date ?? '~').localeCompare(b.date ?? '~'));
+if (!list.length) return new Response(null, { status: 404 });
+const name = list[0].series!;
+const parts = name.split(/\s*\/\s*/);
+const years = list.map((w) => w.year).filter(Boolean) as string[];
+const span = years.length ? (years[0] === years.at(-1) ? years[0] : `${years[0]} — ${years.at(-1)}`) : null;
+const tracks = list.reduce((n, w) => n + (w.tracks ?? 0), 0);
+const seconds = list.reduce((n, w) => n + (w.seconds ?? 0), 0);
+const albums = list.every((w) => w.formId === 'album');
+const kicker = [t('系列'), albums ? t('{n} 张专辑', { n: list.length }) : t('{n} 个作品', { n: list.length }), span].filter(Boolean).join(' · ');
+const first = list[0];
+const last = list.at(-1)!;
+const hours = seconds ? t('约 {h} 小时', { h: (seconds / 3600).toFixed(1) }) : null;
+const lead = [
+  list.length > 1 ? t('从 {first}（{from}）到 {last}（{to}），按发行顺序排列。', { first: first.title, from: first.year ?? '?', last: last.title, to: last.year ?? '?' }) : null,
+  tracks ? (hours ? t('共 {n} 首，{hours}。', { n: tracks, hours }) : t('共 {n} 首。', { n: tracks })) : null,
+].filter(Boolean).join('');
+const queue = `/api/queue?series=${encodeURIComponent(seriesSlug(name))}`;
+const playable = list.some((w) => w.playable);
+const cover = list.find((w) => w.cover)?.cover ?? null;
+---
+
+<Site title={parts.join(' · ')} section="works" description={lead || null} image={cover}>
+  <section class="top series-top">
+    {cover && <div class="glow work series-glow" aria-hidden="true"><img src={cover} alt="" /></div>}
+    <div class="series-shade" aria-hidden="true"></div>
+    <Sky name="aquila" />
+    <div class="wrap series-hero">
+      {list.some((w) => w.cover) && (
+        <div class="series-fan" aria-hidden="true">
+          <Fan covers={list.map((w) => w.cover).filter(Boolean).slice(0, 7)} size={250} step={7} pivot="50% 175%" style="position: absolute; left: 130px; top: 60px" />
+        </div>
+      )}
+      <div class="series-text">
+        <nav class="crumbs" aria-label={t('位置')}><a href={pages.works()}>{t('作品')}</a><span aria-hidden="true">/</span><span>{t('系列')}</span></nav>
+        <div class="mono kick acc">{kicker}</div>
+        <h1 class="serif">{parts.map((p, i) => <>{i > 0 && <><br />· </>}{p}</>)}</h1>
+        {lead && <p class="lead">{lead}</p>}
+        {playable && (
+          <div class="actions">
+            <button type="button" class="btn p tall" data-play-url={queue} data-order="order"><Icon name="play" />{t('从第一张开始播放')}</button>
+            <button type="button" class="btn s tall" data-play-url={queue} data-order="shuffle"><Icon name="shuffle" />{t('随机')}</button>
+          </div>
+        )}
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <h2 class="sec-title small">{t('按发行顺序')}</h2>
+    <ol class="order">
+      {list.map((w, i) => (
+        <li class="row">
+          <a class="o-link" href={pages.work(w.id)}>
+            <span class="serif o-n">{String(i + 1).padStart(2, '0')}</span>
+            {w.cover ? <img src={w.cover} alt="" loading="lazy" /> : <span class="o-blank"></span>}
+            <span class="o-t">
+              <span class="serif o-title">{w.title}</span>
+              <span class="mono muted">{[w.catalog, w.date].filter(Boolean).join(' · ')}</span>
+              <span class="o-meta">{[w.tracks ? t('{n} 首', { n: w.tracks }) : null, w.seconds ? formatClock(w.seconds) : null].filter(Boolean).join(' · ')}</span>
+            </span>
+          </a>
+          {w.playable > 0 && <button type="button" class="o-play" data-play-url={`/api/queue?work=${encodeURIComponent(w.id)}`} data-order="order" aria-label={t('播放 {title}', { title: w.title })}><Icon name="play" size={18} /></button>}
+        </li>
+      ))}
+    </ol>
+  </div>
+</Site>
+
+<style>
+  .series-top { overflow: hidden; }
+  .series-glow img { left: auto; right: -10%; top: -30%; width: 70%; height: 150%; filter: blur(120px); }
+  .series-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 46%, transparent) 0%, color-mix(in srgb, var(--bg) 66%, transparent) 60%, var(--bg) 100%); }
+  .series-hero { padding-top: 40px; padding-bottom: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 56px; }
+  .series-fan { flex: 0 1 510px; position: relative; height: 420px; min-width: 320px; }
+  .series-text { flex: 1 1 460px; min-width: 0; }
+  .kick.acc { margin-top: 18px; color: var(--accent); font-size: 12px; letter-spacing: 0.16em; }
+  .series-text h1 { margin: 10px 0 0; font-size: 96px; font-weight: 600; line-height: 0.92; overflow-wrap: anywhere; }
+  .series-text .lead { margin: 18px 0 0; max-width: 480px; font-size: 16px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  .btn.tall { height: 52px; }
+  .sec-title.small { font-size: 36px; }
+  .order { list-style: none; margin: 18px -18px 0; padding: 0; display: grid; gap: 4px; }
+  .order li { position: relative; border-radius: 18px; }
+  .o-link { display: grid; grid-template-columns: 72px 112px minmax(0, 1fr); align-items: center; gap: 24px; padding: 14px 92px 14px 18px; }
+  .o-n { font-size: 56px; font-weight: 600; line-height: 1; color: var(--muted); }
+  .o-link img, .o-blank { width: 112px; height: 112px; border-radius: 10px; object-fit: cover; box-shadow: var(--sh1); background: var(--fill2); }
+  .o-t { display: grid; gap: 4px; min-width: 0; }
+  .o-title { font-size: 30px; font-weight: 600; line-height: 1.1; overflow-wrap: anywhere; }
+  .o-t .mono { font-size: 12px; }
+  .o-meta { font-size: 14px; color: var(--ink2); }
+  .o-play { position: absolute; right: 18px; top: 50%; margin-top: -26px; width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--fill2); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+  .o-play:hover { background: var(--accent); color: var(--on); }
+  @media (max-width: 900px) {
+    .series-hero { padding-top: 20px; gap: 0; }
+    .series-fan { flex: none; height: 300px; min-width: 0; width: 100%; max-width: 510px; margin: 0 auto; }
+    .series-fan :global(.fan) { transform: scale(0.72); transform-origin: 50% 20%; left: calc(50% - 125px) !important; top: 30px !important; }
+    .series-text h1 { font-size: 52px; }
+    .order { margin: 18px -10px 0; }
+    .o-link { grid-template-columns: 34px 72px minmax(0, 1fr); gap: 14px; padding: 10px 70px 10px 10px; }
+    .o-n { font-size: 28px; }
+    .o-link img, .o-blank { width: 72px; height: 72px; }
+    .o-title { font-size: 22px; }
+    .o-play { right: 10px; width: 44px; height: 44px; margin-top: -22px; }
+  }
+</style>

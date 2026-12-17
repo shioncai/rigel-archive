@@ -4,7 +4,7 @@
 
 import { editionCovers } from '../covers';
 import { parseFormat, type EditionRow, type FileRow, type ReleaseRow } from '../db';
-import { sortEditions, trackTitle } from '../editions';
+import { defaultEdition, sortEditions, trackTitle } from '../editions';
 import { embeddedFor } from '../embedded';
 import { loadForms } from '../forms';
 import type { SiteLang, T } from '../i18n';
@@ -91,6 +91,13 @@ export interface Work {
   cover: string | null;
   editions: number;
   tracks: number | null;
+  /** Tracks of its shown editions that can be played. */
+  playable: number;
+  /** The edition its page opens with (lib/editions.ts defaultEdition), and that edition's length (seconds). */
+  mainEdition: string | null;
+  seconds: number | null;
+  /** Where it was first sold (an M3), as the catalogue gives it. */
+  event: string | null;
 }
 
 /** «其他» in the series column means none (the seed catalogue's placeholder). */
@@ -99,31 +106,49 @@ const seriesOf = (s: string | null) => (s && !/^(其他|other|なし|-)$/i.test(
 /** Every published release, newest first, with its picture (the first cover of its first collected edition). */
 export async function publicWorks(database: D1Database, ctx: Context): Promise<Work[]> {
   const { t, lang, urls } = ctx;
-  const [{ results: releases }, { results: editions }, types, forms, eras] = await Promise.all([
+  const [{ results: releases }, { results: editions }, types, forms, eras, { results: playRows }] = await Promise.all([
     database
-      .prepare(`SELECT r.id, r.catalog_no, r.title, r.release_date, r.era_id, r.form, r.series, r.track_count FROM releases r WHERE ${PUBLIC_RELEASE}`)
-      .all<Pick<ReleaseRow, 'id' | 'catalog_no' | 'title' | 'release_date' | 'era_id' | 'form' | 'series' | 'track_count'>>(),
+      .prepare(`SELECT r.id, r.catalog_no, r.title, r.release_date, r.era_id, r.form, r.series, r.track_count, r.event FROM releases r WHERE ${PUBLIC_RELEASE}`)
+      .all<Pick<ReleaseRow, 'id' | 'catalog_no' | 'title' | 'release_date' | 'era_id' | 'form' | 'series' | 'track_count' | 'event'>>(),
     database
       .prepare(`SELECT e.* FROM editions e JOIN releases r ON r.id = e.release_id WHERE ${PUBLIC_RELEASE} AND ${PUBLIC_EDITION}`)
       .all<EditionRow>(),
     loadTypes(database),
     loadForms(database),
     publicEras(database, lang),
+    database
+      .prepare(
+        `SELECT e.release_id, count(DISTINCT et.track_id) AS n FROM edition_tracks et JOIN editions e ON e.id = et.edition_id JOIN releases r ON r.id = e.release_id
+         WHERE ${PUBLIC_RELEASE} AND ${PUBLIC_EDITION}
+           AND EXISTS (SELECT 1 FROM files f WHERE f.edition_id = et.edition_id AND f.track_id = et.track_id AND f.kind = 'audio' AND ${OPEN_FILE})
+         GROUP BY e.release_id`,
+      )
+      .all<{ release_id: string; n: number }>(),
   ]);
   const ids = editions.map((e) => e.id);
   const [texts, covers, { results: counts }] = await Promise.all([
     textsFor(database, 'release', releases.map((r) => r.id)),
     editionCovers(ids, { urls, open: true, size: 640 }),
     ids.length
-      ? database.prepare('SELECT edition_id, count(*) AS n FROM edition_tracks WHERE edition_id IN (SELECT value FROM json_each(?)) GROUP BY edition_id').bind(JSON.stringify(ids)).all<{ edition_id: string; n: number }>()
-      : Promise.resolve({ results: [] as { edition_id: string; n: number }[] }),
+      ? database
+        .prepare(
+          `SELECT et.edition_id, count(*) AS n, sum(coalesce(et.duration_ms, t.duration_ms)) AS ms FROM edition_tracks et JOIN tracks t ON t.id = et.track_id
+           WHERE et.edition_id IN (SELECT value FROM json_each(?)) GROUP BY et.edition_id`,
+        )
+        .bind(JSON.stringify(ids))
+        .all<{ edition_id: string; n: number; ms: number | null }>()
+      : Promise.resolve({ results: [] as { edition_id: string; n: number; ms: number | null }[] }),
   ]);
   const rowsOf = new Map(counts.map((c) => [c.edition_id, c.n]));
+  const msOf = new Map(counts.map((c) => [c.edition_id, c.ms]));
+  const playableOf = new Map(playRows.map((p) => [p.release_id, p.n]));
   const eraName = new Map(eras.map((e) => [e.id, e.name]));
   const works = releases.map((r): Work => {
     const mine = sortEditions(editions.filter((e) => e.release_id === r.id), types);
-    const cover = mine.map((e) => covers.get(e.id)?.[0]?.src).find(Boolean) ?? null;
-    const tracks = Math.max(0, ...mine.map((e) => rowsOf.get(e.id) ?? 0)) || r.track_count || null;
+    const main = defaultEdition(mine, rowsOf) ?? mine[0] ?? null;
+    const cover = [main, ...mine].map((e) => (e ? covers.get(e.id)?.[0]?.src : null)).find(Boolean) ?? null;
+    const tracks = (main ? rowsOf.get(main.id) : 0) || Math.max(0, ...mine.map((e) => rowsOf.get(e.id) ?? 0)) || r.track_count || null;
+    const ms = main ? msOf.get(main.id) : null;
     return {
       id: r.id,
       title: r.title,
@@ -139,6 +164,10 @@ export async function publicWorks(database: D1Database, ctx: Context): Promise<W
       cover,
       editions: mine.length,
       tracks,
+      playable: playableOf.get(r.id) ?? 0,
+      mainEdition: main?.id ?? null,
+      seconds: ms ? ms / 1000 : null,
+      event: r.event?.trim() || null,
     };
   });
   return works.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || (a.catalog ?? '~').localeCompare(b.catalog ?? '~') || a.title.localeCompare(b.title));
@@ -191,7 +220,7 @@ async function versionsOf(database: D1Database, files: AudioFile[], urls: MediaU
 }
 
 /** Rows of public editions' track lists matching `where` (on edition_tracks et, editions e, releases r, tracks t). */
-async function trackLines(database: D1Database, ctx: Context, where: string, binds: unknown[], tail: string): Promise<TrackLine[]> {
+export async function trackLines(database: D1Database, ctx: Context, where: string, binds: unknown[], tail: string): Promise<TrackLine[]> {
   const { t, lang, urls } = ctx;
   const { results: rows } = await database
     .prepare(
@@ -397,4 +426,26 @@ export async function playSources(database: D1Database, fileId: string, urls: Me
   if (!f) return null;
   const sources = (await versionsOf(database, [f], urls)).get(f.id) ?? [];
   return openVersions(sources).length ? { sources, exp: urls.expires } : null;
+}
+
+// ------------------------------------------------------------------ queues (播放全部, 随机 on the lists of works)
+
+/** The track rows of some editions, each edition in its own track order and the editions in the order given. */
+export async function editionLines(database: D1Database, ctx: Context, editionIds: string[]): Promise<TrackLine[]> {
+  if (editionIds.length === 0) return [];
+  const lines = await trackLines(database, ctx, 'et.edition_id IN (SELECT value FROM json_each(?))', [JSON.stringify(editionIds)], 'ORDER BY et.disc, et.position');
+  const rank = new Map(editionIds.map((id, i) => [id, i]));
+  return lines.map((l, i) => ({ l, i })).sort((a, b) => (rank.get(a.l.edition.id) ?? 0) - (rank.get(b.l.edition.id) ?? 0) || a.i - b.i).map((x) => x.l);
+}
+
+/** What the player takes of a line ([data-track], /api/queue). */
+export const playItem = (l: Pick<TrackLine, 'file' | 'title' | 'sub' | 'album' | 'cover' | 'href' | 'sources' | 'exp'>) =>
+  ({ file: l.file, title: l.title, sub: l.sub, album: l.album, cover: l.cover, href: l.href, sources: l.sources, exp: l.exp });
+
+/** The 作品库's filters (its address's query): 名义, 形式, series (by name), year and playable. */
+export interface WorkFilter { era?: string | null; form?: string | null; series?: string | null; year?: string | null; playable?: boolean }
+
+export function filterWorks(works: Work[], f: WorkFilter): Work[] {
+  return works.filter((w) => (!f.era || w.eraId === f.era) && (!f.form || w.formId === f.form) && (!f.series || w.series === f.series)
+    && (!f.year || w.year === f.year) && (!f.playable || w.playable > 0));
 }

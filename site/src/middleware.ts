@@ -5,7 +5,7 @@ import { route } from './lib/hosts';
 import { isLang, langFromHeader, translator, type Lang } from './lib/i18n';
 import { cachedPage } from './lib/public/cache';
 import { langOfPath } from './lib/public/paths';
-import { withoutStrayParams } from './lib/public/query';
+import { moved, withoutStrayParams } from './lib/public/query';
 import { SITE } from './lib/site';
 
 type Admin = NonNullable<App.Locals['admin']>;
@@ -87,7 +87,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // The public site: /zh/…, /ja/…, /en/… (lib/public/paths.ts), kept at the edge (lib/public/cache.ts).
   const siteLang = langOfPath(path);
   if (siteLang) {
-    // Query parameters the page does not read would each make a page of their own (lib/public/query.ts).
+    // Pages of the site before the 2026-12 redesign, and query parameters the page does not read (each would make a
+    // page of its own; lib/public/query.ts).
+    const gone = moved(context.url);
+    if (gone !== null) return publicHeaders(new Response(null, { status: 301, headers: { location: gone, 'cache-control': 'public, max-age=3600' } }), where.ours);
     const clean = withoutStrayParams(context.url);
     if (clean !== null) return publicHeaders(new Response(null, { status: 301, headers: { location: clean, 'cache-control': 'public, max-age=3600' } }), where.ours);
     context.locals.lang = siteLang;

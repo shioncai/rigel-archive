@@ -1,0 +1,49 @@
+---
+// A faint real constellation in a page's margin (设计文档「公开站方案 · 外观」): star positions and figures from
+// d3-celestial (© Olaf Frohn, BSD licence; Hipparcos), drawn once for the design canvas and kept here as SVG.
+// Each band is 1440 px wide and centred on the page, so a figure keeps its place beside the content; a mask fades
+// it out before it reaches the text. Purely decorative (aria-hidden).
+import aquila from '../../assets/sky/aquila.svg?raw';
+import aries from '../../assets/sky/aries.svg?raw';
+import cassiopeia from '../../assets/sky/cassiopeia.svg?raw';
+import coronaBorealis from '../../assets/sky/corona-borealis.svg?raw';
+import corvus from '../../assets/sky/corvus.svg?raw';
+import delphinus from '../../assets/sky/delphinus.svg?raw';
+import gemini from '../../assets/sky/gemini.svg?raw';
+import lyra from '../../assets/sky/lyra.svg?raw';
+import orion from '../../assets/sky/orion.svg?raw';
+import sagitta from '../../assets/sky/sagitta.svg?raw';
+import taurus from '../../assets/sky/taurus.svg?raw';
+import ursaMajor from '../../assets/sky/ursa-major.svg?raw';
+import ursaMinor from '../../assets/sky/ursa-minor.svg?raw';
+
+/** A soft round window around a small figure: its half-width and half-height, and its centre on the band. */
+const around = (rx: number, ry: number, x: number, y: number) => `radial-gradient(${rx}px ${ry}px at ${x}px ${y}px, #000 55%, transparent 100%)`;
+
+const SKIES = {
+  orion: { svg: orion, outer: 'fade-x', inner: 'fade-y' }, // 首页: Rigel is β Orionis
+  taurus: { svg: taurus, outer: 'fade-w', inner: 'fade-y' }, // 作品页, with the Pleiades
+  cassiopeia: { svg: cassiopeia, outer: 'fade-lx', inner: 'fade-ly' }, // 作品库
+  lyra: { svg: lyra, outer: 'fade-f' }, // the footer
+  gemini: { svg: gemini, mask: around(235, 102, 735, 136) }, // 版本对照
+  delphinus: { svg: delphinus, mask: around(220, 104, 710, 134) }, // 乐曲索引
+  aries: { svg: aries, mask: around(230, 120, 700, 180) }, // 乐曲页
+  'ursa-major': { svg: ursaMajor, mask: around(255, 104, 575, 134) }, // 年表
+  'corona-borealis': { svg: coronaBorealis, mask: around(220, 95, 730, 237) }, // 名义页
+  aquila: { svg: aquila, mask: around(215, 96, 1165, 142) }, // 系列页
+  sagitta: { svg: sagitta, mask: around(220, 92, 690, 138) }, // 音游收录
+  corvus: { svg: corvus, mask: around(220, 104, 690, 134) }, // 资料库
+  'ursa-minor': { svg: ursaMinor, mask: around(240, 100, 690, 134) }, // 关于
+} as const;
+
+export type SkyName = keyof typeof SKIES;
+
+interface Props { name: SkyName; top?: number; class?: string }
+const { name, top = 0, class: extra = '' } = Astro.props;
+const sky: { svg: string; outer?: string; inner?: string; mask?: string } = SKIES[name];
+const style = [`top: ${top}px`, sky.mask ? `-webkit-mask-image: ${sky.mask}; mask-image: ${sky.mask}` : ''].filter(Boolean).join('; ');
+---
+
+<div class:list={['sky-band', sky.outer, extra]} style={style} aria-hidden="true">
+  {sky.inner ? <div class={sky.inner} set:html={sky.svg} /> : <Fragment set:html={sky.svg} />}
+</div>

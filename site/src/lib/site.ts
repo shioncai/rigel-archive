@@ -13,6 +13,23 @@ export const SITE = {
    * is Cloudflare Email Routing on the domain, forwarded to the organizers' own mailbox.
    */
   contact: 'contact@rigeltheatre.fans' as string | null,
+  /**
+   * The circle's own accounts, as its official site links them (rigeltheatre.com, crawled 2026-11-28): the home
+   * page's 「官方账号」 and the about page.
+   */
+  accounts: [
+    { id: 'site', label: 'rigeltheatre.com', href: 'https://rigeltheatre.com/' },
+    { id: 'x', label: 'X', href: 'https://x.com/15_RigelTheatre' },
+    { id: 'facebook', label: 'Facebook', href: 'https://www.facebook.com/pages/Rigel-Theatre/603151249719852' },
+    { id: 'youtube', label: 'YouTube', href: 'https://www.youtube.com/channel/UCzPjzp5ptYSTbwgaqaIuCgA' },
+    { id: 'soundcloud', label: 'SoundCloud', href: 'https://soundcloud.com/rig-l' },
+    { id: 'bandcamp', label: 'Bandcamp', href: 'https://rigeltheatre.bandcamp.com/' },
+  ] as const,
+  /**
+   * The work whose editions are the music games that carry the circle's songs, one edition per game (音乐游戏收录):
+   * the 音游收录 page lists them, song pages and the 乐曲 index count them.
+   */
+  gamesRelease: 'rt-rhythm-games',
   /** Keep search engines out (robots.txt, x-robots-tag and the pages' robots meta). */
   noindex: false,
 };

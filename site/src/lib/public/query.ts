@@ -12,11 +12,32 @@
 const NAME = (value: string) => value.trim() !== '' && value.length <= 100;
 
 const PAGES: [RegExp, Record<string, (value: string) => boolean>][] = [
-  // 作品库: grid or timeline, filtered by 名义 (era id), 形式 (form id), series and year.
-  [/^\/[a-z]{2}\/works\/?$/, { view: (v) => v === 'timeline', era: NAME, form: NAME, series: NAME, year: (v) => /^\d{4}$/.test(v) }],
-  // A work: one of its editions, or 版本对照.
-  [/^\/[a-z]{2}\/works\/[^/]+\/?$/, { edition: NAME, view: (v) => v === 'compare' }],
+  // 作品库: filtered by 名义 (era id), 形式 (form id), series, year and playable; sorted; as a grid or a list.
+  [/^\/[a-z]{2}\/works\/?$/, {
+    view: (v) => v === 'list', era: NAME, form: NAME, series: NAME, year: (v) => /^\d{4}$/.test(v), playable: (v) => v === '1', sort: (v) => ['old', 'title'].includes(v),
+  }],
+  // A work: one of its editions.
+  [/^\/[a-z]{2}\/works\/[^/]+\/?$/, { edition: NAME }],
+  // 乐曲索引: one of its filters, its order.
+  [/^\/[a-z]{2}\/songs\/?$/, { filter: (v) => ['multi', 'games', 'lyrics'].includes(v), sort: (v) => ['new', 'old', 'title'].includes(v) }],
+  // 年表: one kind of entry, or only the 重点 ones.
+  [/^\/[a-z]{2}\/timeline\/?$/, { kind: (v) => ['release', 'event', 'era', 'game', 'other'].includes(v), featured: (v) => v === '1' }],
+  // 资料库: one kind of file, a page of them.
+  [/^\/[a-z]{2}\/archive\/?$/, { kind: (v) => ['web', 'video', 'midi', 'chart', 'score'].includes(v), page: (v) => /^[1-9]\d{0,3}$/.test(v) }],
+  // 官网博物馆: a page of one copy of a site.
+  [/^\/[a-z]{2}\/archive\/web\/[^/]+\/?$/, { p: (v) => v.length <= 400 }],
+  // 搜索: the words, one kind of result.
+  [/^\/[a-z]{2}\/search\/?$/, { q: (v) => v.length <= 100, type: (v) => ['songs', 'recordings', 'works', 'files'].includes(v) }],
 ];
+
+/** Addresses of the site before the 2026-12 redesign that live elsewhere now: where they went, or null. */
+export function moved(url: URL): string | null {
+  const work = /^\/([a-z]{2})\/works\/([^/]+)\/?$/.exec(url.pathname);
+  if (work && url.searchParams.get('view') === 'compare') return `/${work[1]}/works/${work[2]}/editions/`;
+  const list = /^\/([a-z]{2})\/works\/?$/.exec(url.pathname);
+  if (list && url.searchParams.get('view') === 'timeline') return `/${list[1]}/timeline/`;
+  return null;
+}
 
 /** Where to send a public page's address that has query parameters the page does not read; null when it has none. */
 export function withoutStrayParams(url: URL): string | null {

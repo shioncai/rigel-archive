@@ -1,0 +1,216 @@
+---
+// 资料库 (设计文档「公开站方案 · 2026-12 改版」): the material beside the music, all of it public to browse —
+// 官网博物馆 (the archived sites, browsed as they were), the five kinds of file with their counts, and the files
+// themselves: the latest of all kinds, or one kind page by page (?kind=, ?page=). Third-party files are listed
+// by name only (lib/public/archive.ts). Under Corvus.
+import Site from '../../../layouts/Site.astro';
+import Icon from '../../../components/site/Icon.astro';
+import Sky from '../../../components/site/Sky.astro';
+import { publicDb } from '../../../lib/db';
+import { isSiteLang } from '../../../lib/i18n';
+import { ARCHIVE_KINDS, ARCHIVE_LABELS, archiveCounts, archiveFiles, snapshots, type ArchiveKind } from '../../../lib/public/archive';
+import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
+import { pagesFor } from '../../../lib/public/paths';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const database = publicDb();
+const pages = pagesFor(lang);
+const q = Astro.url.searchParams;
+const kind = ARCHIVE_KINDS.includes(q.get('kind') as ArchiveKind) ? (q.get('kind') as ArchiveKind) : null;
+const PER = 50;
+const page = Math.max(1, Number(q.get('page') ?? 1) || 1);
+const urls = (await publicUrls()) ?? NO_MEDIA;
+const [counts, list, sites] = await Promise.all([
+  archiveCounts(database),
+  archiveFiles(database, { kind, limit: kind ? PER : 12, offset: kind ? (page - 1) * PER : 0, urls, t }),
+  snapshots(database),
+]);
+const pagesCount = kind ? Math.max(1, Math.ceil(list.total / PER)) : 1;
+if (kind && page > pagesCount) return Astro.redirect(pages.archive({ kind }), 302);
+const label = (k: ArchiveKind) => ({ name: t(ARCHIVE_LABELS[k].name), unit: t(ARCHIVE_LABELS[k].unit, { n: counts[k].toLocaleString('en') }), text: t(ARCHIVE_LABELS[k].text) });
+const home = sites.find((s) => /rigeltheatre/i.test(s.work.title)) ?? sites[0];
+const ICON: Record<ArchiveKind, 'web' | 'video' | 'midi' | 'chart' | 'score'> = { web: 'web', video: 'video', midi: 'midi', chart: 'chart', score: 'score' };
+---
+
+<Site title={kind ? label(kind).name : t('资料库')} section="archive" description={t('作品以外的资料')}>
+  <section class="top">
+    <Sky name="corvus" />
+    <div class="wrap pg-head">
+      <div>
+        {kind && <nav class="crumbs" aria-label={t('位置')}><a href={pages.archive()}>{t('资料库')}</a><span aria-hidden="true">/</span><span>{label(kind).name}</span></nav>}
+        <h1 class="pg-title">{kind ? label(kind).name : t('资料库')}</h1>
+        <p class="lead">{kind ? label(kind).text : t('作品以外的资料')}</p>
+      </div>
+      <a class="btn s" href={pages.search(null, { type: 'files' })}><Icon name="search" size={17} />{t('在资料库里搜索')}</a>
+    </div>
+  </section>
+
+  <div class="wrap">
+    {!kind && home && (
+      <a class="tile museum" href={pages.museum}>
+        <span class="m-text">
+          <span class="kick">{t('官网博物馆')}</span>
+          <span class="serif m-title">{t('浏览旧官网')}</span>
+          <span class="m-lead">{t('rigeltheatre.com 与更早的个人网站')}</span>
+          <span class="btn p">{t('进入官网博物馆 →')}</span>
+        </span>
+        <span class="m-shot" aria-hidden="true">
+          <span class="m-bar"><i></i><i></i><i></i><span class="mono">{t('{site} · 存档', { site: home.work.title })}</span></span>
+          <span class="m-body">
+            <span class="m-pic"><Icon name="web" size={42} stroke={1.2} /></span>
+            <span class="m-lines"><i style="width: 70%; height: 12px"></i><i style="width: 92%"></i><i style="width: 86%"></i><i style="width: 60%"></i><i class="pill"></i></span>
+          </span>
+        </span>
+      </a>
+    )}
+
+    <section class:list={{ section: !kind }}>
+      {!kind && <h2 class="sec-title small">{t('分类')}</h2>}
+      <div class:list={['kinds', { compact: !!kind }]}>
+        {ARCHIVE_KINDS.map((k) => (
+          <a class="tile kind" href={k === 'web' && !kind ? pages.museum : pages.archive({ kind: k })} aria-current={kind === k ? 'true' : undefined}>
+            <Icon name={ICON[k]} size={24} stroke={1.6} />
+            <span class="k-name">{label(k).name}</span>
+            <span class="mono muted k-n">{label(k).unit}</span>
+          </a>
+        ))}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="head-line">
+        <h2 class="sec-title small">{kind ? t('全部 {n} 个', { n: list.total.toLocaleString('en') }) : t('最近加入')}</h2>
+        {kind === 'web' && <a class="more acc" href={pages.museum}>{t('在官网博物馆里浏览 →')}</a>}
+      </div>
+      {list.files.length === 0 ? <p class="empty">{t('这一类还没有公开的文件。')}</p> : (
+        <div class="scroll-x">
+          <table class="tl files">
+            <thead><tr><th scope="col" class="c-n">{t('名称')}</th><th scope="col" class="c-k">{t('类别')}</th><th scope="col" class="c-w">{t('所属')}</th><th scope="col" class="c-s">{t('大小')}</th><th scope="col" class="c-a"><span class="sr">{t('操作')}</span></th></tr></thead>
+            <tbody>
+              {list.files.map((f) => (
+                <tr>
+                  <th scope="row">{f.name}</th>
+                  <td><span class="mono pill">{label(f.kind).name}</span></td>
+                  <td class="small"><a class="ul quiet" href={pages.work(f.work.id)}>{f.work.title}</a></td>
+                  <td class="mono c-s">{f.size}</td>
+                  <td class="c-a">
+                    {f.museum ? <a class="fc" href={`${pages.museum}${encodeURIComponent(f.museum.edition)}/?p=${encodeURIComponent(f.museum.path)}`}>{t('浏览')}</a>
+                      : f.video ? <a class="fc" href={f.video.sources[0].src} data-view="video" data-sources={JSON.stringify(f.video.sources)} data-poster={f.video.poster ?? undefined}>{t('预览')}</a>
+                      : f.view ? <a class="fc" href={f.view} data-view={/\.(png|jpe?g|gif|webp)(\?|$)/i.test(f.name) ? 'image' : undefined} target={/\.(png|jpe?g|gif|webp)$/i.test(f.name) ? undefined : '_blank'} rel="noopener">{t('预览')}</a>
+                      : f.listed ? <span class="muted small">{t('只列条目')}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {kind && pagesCount > 1 && (
+        <nav class="pager" aria-label={t('翻页')}>
+          {page > 1 && <a class="btn o" href={pages.archive({ kind, page: page > 2 ? String(page - 1) : null })}>{t('← 上一页')}</a>}
+          <span class="mono muted">{page} / {pagesCount}</span>
+          {page < pagesCount && <a class="btn o" href={pages.archive({ kind, page: String(page + 1) })}>{t('下一页 →')}</a>}
+        </nav>
+      )}
+    </section>
+  </div>
+  <dialog class="lightbox" id="lightbox"></dialog>
+</Site>
+
+<style>
+  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+  .pg-head .crumbs { margin-bottom: 14px; }
+  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
+  .museum { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 40px; padding: 32px; border-radius: 22px; background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 12%, transparent), var(--card) 60%); box-shadow: inset 0 0 0 1px var(--line2); }
+  .museum:hover { background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, transparent), var(--card) 60%); }
+  .m-text { display: grid; gap: 10px; }
+  .m-title { font-size: 44px; font-weight: 600; line-height: 1.05; }
+  .m-lead { font-size: 15px; color: var(--ink2); }
+  .m-text .btn { justify-self: start; margin-top: 8px; }
+  .m-shot { border-radius: 14px; overflow: hidden; background: var(--bg); box-shadow: var(--sh1), inset 0 0 0 1px var(--line2); display: block; }
+  .m-bar { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; background: var(--fill2); }
+  .m-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line2); }
+  .m-bar .mono { flex: 1; margin-left: 10px; height: 22px; border-radius: 6px; background: var(--fill); font-size: 11px; color: var(--muted); display: flex; align-items: center; padding: 0 10px; }
+  .m-body { display: grid; grid-template-columns: 120px 1fr; gap: 16px; padding: 18px; }
+  .m-pic { aspect-ratio: 1; border-radius: 8px; background: var(--fill); display: grid; place-items: center; color: var(--muted); }
+  .m-lines { display: grid; align-content: start; gap: 8px; }
+  .m-lines i { display: block; height: 8px; border-radius: 3px; background: var(--fill2); }
+  .m-lines i:first-child { background: var(--line2); }
+  .m-lines i.pill { margin-top: 8px; height: 26px; width: 110px; border-radius: 999px; }
+  .sec-title.small { font-size: 36px; margin-right: auto; }
+  .kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
+  .kinds.compact { margin-top: 0; }
+  .kind { display: grid; align-content: start; gap: 8px; padding: 22px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .kinds.compact .kind { padding: 14px 18px; gap: 4px; grid-template-columns: auto 1fr; align-items: center; }
+  .kinds.compact .kind .k-n { grid-column: 2; }
+  .kind[aria-current='true'] { box-shadow: inset 0 0 0 1px var(--accent); background: var(--fill2); }
+  .k-name { font-size: 18px; font-weight: 800; }
+  .kinds.compact .k-name { font-size: 15px; }
+  .k-n { font-size: 12px; }
+  .head-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+  .acc { color: var(--accent); }
+  .scroll-x { overflow-x: auto; margin-top: 16px; }
+  .files { width: 100%; min-width: 760px; }
+  .c-n { width: 42%; } .c-k { width: 12%; } .c-w { width: 24%; }
+  .files .c-s { width: 10%; text-align: right; font-size: 13px; color: var(--muted); }
+  .files .c-a { width: 12%; text-align: right; padding-right: 14px; }
+  .files tbody th { font-weight: 600; overflow-wrap: anywhere; }
+  .pill { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--fill); color: var(--ink2); white-space: nowrap; }
+  .small { font-size: 14px; color: var(--ink2); }
+  .quiet { text-decoration-color: transparent; }
+  .quiet:hover { text-decoration-color: currentColor; }
+  .files .fc { margin-left: auto; display: inline-flex; height: 32px; }
+  .pager { margin-top: 28px; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12px; }
+  .lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
+  .lightbox::backdrop { background: rgb(0 0 0 / 0.8); }
+  .lightbox :global(img), .lightbox :global(video) { max-width: 94vw; max-height: 90vh; display: block; }
+  @media (max-width: 1080px) { .kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 900px) {
+    .pg-head { padding-top: 16px; }
+    .museum { grid-template-columns: 1fr; padding: 22px; gap: 20px; }
+    .m-title { font-size: 32px; }
+    .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .files { min-width: 0; }
+    .files thead, .files td:nth-child(2), .files td:nth-child(3) { display: none; }
+  }
+</style>
+
+<script>
+  // Pictures and videos open over the page; the rest in a new tab.
+  document.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('.files a[data-view]');
+    const box = document.querySelector<HTMLDialogElement>('#lightbox');
+    if (!a || !box || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    box.innerHTML = '';
+    if (a.dataset.view === 'video') {
+      const video = document.createElement('video');
+      video.controls = true;
+      video.playsInline = true;
+      if (a.dataset.poster) video.poster = a.dataset.poster;
+      for (const s of JSON.parse(a.dataset.sources ?? '[]') as { src: string; type: string }[]) {
+        const source = document.createElement('source');
+        source.src = s.src;
+        source.type = s.type;
+        video.appendChild(source);
+      }
+      box.appendChild(video);
+      box.showModal();
+      video.play().catch(() => {});
+    } else {
+      const img = document.createElement('img');
+      img.src = a.href;
+      img.alt = '';
+      box.appendChild(img);
+      box.showModal();
+    }
+  }, true);
+  document.addEventListener('click', (e) => {
+    const box = (e.target as HTMLElement).closest<HTMLDialogElement>('#lightbox');
+    if (box && (e.target === box || (e.target as HTMLElement).tagName === 'IMG')) box.close();
+  });
+  document.addEventListener('close', (e) => {
+    if ((e.target as HTMLElement).id === 'lightbox') (e.target as HTMLElement).innerHTML = '';
+  }, true);
+</script>

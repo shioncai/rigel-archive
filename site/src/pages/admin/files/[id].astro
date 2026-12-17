@@ -539,7 +539,8 @@ const myDuration = fingerprint?.duration ?? fmt.duration ?? 0;
         {RIGHTS.map((r) => <option value={r} selected={file.rights === r}>{t(RIGHTS_LABELS[r])}</option>)}
       </select>
       <label for="role">{t('用途')}</label>
-      <input id="role" type="text" name="role" value={file.role ?? ''} placeholder="master、cover、booklet、web_archive …" />
+      <input id="role" type="text" name="role" value={file.role ?? ''} list="role-list" placeholder="master、cover、booklet、web_archive …" />
+      <datalist id="role-list">{Object.entries(ROLE_LABELS).map(([v, l]) => <option value={v}>{t(l)}</option>)}</datalist>
       <label for="download_name">{t('文件名（整理台显示与下载用）')}</label>
       <input id="download_name" type="text" name="download_name" value={file.download_name ?? ''} placeholder={t('留空则用原文件名')} />
       <label for="note">{t('备注')}</label>

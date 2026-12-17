@@ -19,16 +19,15 @@ const ICONS: Record<AttachedFile['kind'], string> = {
   text: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
 };
+const FOLDER = 'M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z';
 ---
 
 {folder.folders.map((d) => (
   <details class="at-folder">
     <summary class="at-row">
-      <span class="at-ic"><svg class="at-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></svg></span>
-      <span class="at-name">{d.name}</span>
-      <span class="at-info">{t('{n} 个文件', { n: d.count })}</span>
+      <span class="at-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={FOLDER} /></svg></span>
+      <span class="at-main"><span class="at-name">{d.name}</span><span class="at-info">{t('{n} 个文件', { n: d.count })}</span></span>
       <span class="at-size">{d.size}</span>
-      <span class="at-act"></span>
     </summary>
     <div class="at-in"><Astro.self folder={d} track={track} /></div>
   </details>
@@ -38,18 +37,20 @@ const ICONS: Record<AttachedFile['kind'], string> = {
     {folder.files.map((f) => (
       <div class="at-row" data-track={f.sound?.sources ? track(f.sound) : undefined} data-file={f.sound?.file ?? undefined}>
         <span class="at-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[f.kind]} /></svg></span>
-        <span class="at-name">
-          {f.name}
-          {f.sound?.clip && <span class="clip-mark" title={t('只能试听这一段')}>{t('试听 {from}–{to}', { from: formatClock(f.sound.clip[0]), to: formatClock(f.sound.clip[1]) })}</span>}
-          {f.sound?.preparing && <span class="clip-mark muted">{t('试听准备中')}</span>}
+        <span class="at-main">
+          <span class="at-name">
+            {f.name}
+            {f.sound?.clip && <span class="clip-mark" title={t('只能试听这一段')}>{t('试听 {from}–{to}', { from: formatClock(f.sound.clip[0]), to: formatClock(f.sound.clip[1]) })}</span>}
+            {f.sound?.preparing && <span class="clip-mark muted">{t('试听准备中')}</span>}
+          </span>
+          {f.info && <span class="at-info">{f.info}</span>}
         </span>
-        <span class="at-info">{f.info}</span>
         <span class="at-size">{f.size}</span>
         <span class="at-act">
+          {f.sound?.sources && <button type="button" class="play" data-play aria-label={t('播放 {title}', { title: f.sound.title })}><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg></button>}
           {f.view && <a href={f.view} data-view={f.kind === 'image' ? 'image' : 'text'}>{t('查看')}</a>}
           {f.video && <a href={f.video.sources[0].src} data-view="video" data-sources={JSON.stringify(f.video.sources)} data-poster={f.video.poster ?? undefined}>{t('播放')}</a>}
           {f.download && <a href={f.download}>{t('下载')}</a>}
-          {f.sound?.sources && <button type="button" class="play" data-play aria-label={t('播放 {title}', { title: f.sound.title })}><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg></button>}
         </span>
       </div>
     ))}

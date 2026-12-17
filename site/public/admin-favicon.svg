@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <mask id="disc-hole-adm">
+      <rect width="128" height="128" fill="#fff" />
+      <circle cx="84" cy="64" r="10.5" fill="#000" />
+    </mask>
+    <clipPath id="disc-clip-adm">
+      <circle cx="84" cy="64" r="36" />
+    </clipPath>
+  </defs>
+  <g mask="url(#disc-hole-adm)" clip-path="url(#disc-clip-adm)">
+    <circle cx="84" cy="64" r="36" fill="#bbc3cf" />
+    <circle cx="84" cy="64" r="24.5" fill="none" stroke="#f0f3f7" stroke-opacity="0.56" stroke-width="1.8" />
+    <rect x="83" y="24" width="7" height="80" rx="2" fill="#1c2029" opacity="0.14" />
+  </g>
+  <rect x="8" y="24" width="80" height="80" rx="16" fill="#525a69" />
+  <g transform="translate(48 63) scale(1.24)">
+    <path d="M -15.5 11.0 C -18.5 0.0 -11.5 -12.5 6.8 -18.2 C 14.2 -20.5 19.2 -16.8 17.2 -11.4 C 15.6 -6.6 10.2 -3.6 5.0 -2.6 C 11.2 -2.0 14.0 1.4 12.0 5.2 C 10.0 8.8 4.8 9.6 0.2 9.0 C 4.6 10.6 5.6 13.6 2.4 15.8 C -1.8 18.4 -11.8 16.4 -15.5 11.0 Z" fill="#fafcfe" />
+    <path d="M 8.5 17.5 C 11.2 14.8 15.0 13.8 16.8 14.8 C 16.2 17.0 13.2 19.4 9.5 19.2 C 8.4 19.1 8.0 18.0 8.5 17.5 Z" fill="#bbc3cf" opacity="0.95" />
+  </g>
+</svg>

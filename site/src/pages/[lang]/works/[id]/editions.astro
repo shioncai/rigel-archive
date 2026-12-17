@@ -1,0 +1,203 @@
+---
+// 版本对照 (设计文档「公开站方案 · 2026-12 改版」): a work's public editions side by side — a card for each (where
+// it comes from, how many tracks, how long), then every track with its length in each edition («—» where an
+// edition lacks it, a mark where the audio differs), the totals, and each edition's note.
+import { env } from 'cloudflare:workers';
+import Site from '../../../../layouts/Site.astro';
+import Icon from '../../../../components/site/Icon.astro';
+import Sky from '../../../../components/site/Sky.astro';
+import { publicDb } from '../../../../lib/db';
+import { RELATION_MARK, RELATION_TEXT } from '../../../../lib/editions';
+import { isSiteLang } from '../../../../lib/i18n';
+import { publicEras } from '../../../../lib/public/catalog';
+import { NO_MEDIA, publicUrls } from '../../../../lib/public/media';
+import { pagesFor } from '../../../../lib/public/paths';
+import { formatClock, loadReleaseView } from '../../../../lib/release-view';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const database = publicDb();
+const id = Astro.params.id ?? '';
+const published = await database.prepare("SELECT id FROM releases WHERE id = ? AND state = 'published'").bind(id).first<{ id: string }>();
+if (!published) return new Response(null, { status: 404 });
+const pages = pagesFor(lang);
+const urls = (await publicUrls()) ?? NO_MEDIA;
+const [view, main, eras] = await Promise.all([
+  loadReleaseView(database, env.MEDIA, {
+    releaseId: published.id, editionId: null, compare: true, t, lang, urls,
+    links: { song: (songId) => pages.song(songId), editionDownload: () => null, fileDownload: () => null },
+    readBudgetMs: 1500,
+  }),
+  loadReleaseView(database, env.MEDIA, {
+    releaseId: published.id, editionId: null, compare: false, t, lang, urls,
+    links: { song: (songId) => pages.song(songId), editionDownload: () => null, fileDownload: () => null },
+    readBudgetMs: 1500,
+  }),
+  publicEras(database, lang),
+]);
+if (!view) return new Response(null, { status: 404 });
+// One edition or none: nothing to compare.
+if (!view.compare || view.editions.length < 2) return Astro.redirect(pages.work(published.id), 302);
+const { release, compare } = view;
+const name = (eid: string) => view.compareNames.get(eid) ?? '';
+const nav = new Map(view.editions.map((e) => [e.id, e]));
+const defaultId = main?.chosen?.id ?? null;
+const cover = main?.chosen?.covers[0]?.src ?? null;
+const columns = compare.editions.map((e, i) => {
+  const cells = compare.rows.map((r) => r.cells[i]).filter((c) => c && c.position);
+  const seconds = compare.rows.reduce((s, r) => s + (r.cells[i]?.file?.length ?? 0), 0);
+  return { e, n: cells.length, seconds };
+});
+const sum = (c: { n: number; seconds: number }) => [c.n ? t('{n} 首', { n: c.n }) : null, c.seconds ? formatClock(c.seconds) : null].filter(Boolean).join(' · ');
+const kicker = [release.catalog_no, view.formLabel, release.release_date].filter(Boolean).join(' · ');
+const onlyIn = (cells: (unknown | null)[]) => {
+  const has = compare.editions.filter((_, i) => cells[i]);
+  return has.length < compare.editions.length ? has.map((e) => name(e.id)) : null;
+};
+// A cell's mark when its audio is not the same as the first edition's that has the track.
+const differs = new Set(['remix', 'part', 'other']);
+const marks = [...new Set(compare.rows.flatMap((r) => r.cells.filter((c) => c && differs.has(c.relation)).map((c) => c!.relation)))];
+const notes = compare.editions.map((e) => ({ name: name(e.id), note: e.note }));
+const era = eras.find((x) => x.id === release.era_id);
+const playable = main?.chosen?.lines.some((l) => l.sources) ?? false;
+---
+
+<Site title={t('{title} · 版本对照', { title: release.title })} section="works" description={t('{title} 收录了 {n} 个版本，逐曲对照。', { title: release.title, n: view.editions.length })} image={cover}>
+  <section class="top">
+    <Sky name="gemini" />
+    <div class="wrap ed-head">
+      <div class="ed-id">
+        <span class="mini-stack" aria-hidden="true">
+          <span class="s1"></span><span class="s2"></span>
+          {cover ? <img src={cover} alt="" /> : <span class="cv-none"></span>}
+        </span>
+        <div class="ed-title">
+          <nav class="crumbs" aria-label={t('位置')}>
+            <a href={pages.works()}>{t('作品')}</a><span aria-hidden="true">/</span>
+            <a href={pages.work(release.id)}>{release.title}</a><span aria-hidden="true">/</span>
+            <span>{t('版本对照')}</span>
+          </nav>
+          {kicker && <div class="mono kick acc">{kicker}</div>}
+          <h1 class="pg-title">{t('版本对照')}</h1>
+          <p class="lead">{t('{title} 收录了 {n} 个版本。逐曲对照，「—」表示该版本没有这首。', { title: release.title, n: view.editions.length })}</p>
+        </div>
+      </div>
+      <div class="ed-actions">
+        <a class="btn s" href={pages.work(release.id)}>{t('← 返回作品页')}</a>
+        {playable && <button type="button" class="btn p" data-play-url={`/api/queue?work=${encodeURIComponent(release.id)}`} data-order="order"><Icon name="play" />{t('播放默认版本')}</button>}
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="ed-cards" style={`--cols: ${Math.min(columns.length, 5)}`}>
+      {columns.map(({ e, ...c }) => (
+        <a class:list={['ed-card', { on: e.id === defaultId }]} href={`${pages.work(release.id)}?edition=${encodeURIComponent(e.id)}`}>
+          <span class="kick">{[e.source, e.release_date].filter(Boolean).join(' · ') || (era?.name ?? '')}</span>
+          <span class="ed-name">{name(e.id)}</span>
+          {nav.get(e.id)?.sub && <span class="ed-sub">{nav.get(e.id)!.sub}</span>}
+          <span class="mono ed-sum">{sum(c)}</span>
+          {e.id === defaultId && <span class="mono ed-def">{t('默认播放')}</span>}
+        </a>
+      ))}
+    </div>
+
+    <div class="scroll-x">
+      <table class="tl cmp" style={`min-width: ${Math.max(640, 360 + columns.length * 130)}px`}>
+        <thead>
+          <tr>
+            <th scope="col" class="n">#</th>
+            <th scope="col">{t('曲名')}</th>
+            {columns.map(({ e }) => <th scope="col" class="c">{name(e.id)}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {compare.rows.map((r, i) => {
+            const only = onlyIn(r.cells);
+            return (
+              <tr>
+                <td class="n mono">{String(i + 1).padStart(2, '0')}</td>
+                <th scope="row">{r.label}{only && <span class="tsub">{t('仅 {editions}', { editions: only.join(t('、')) })}</span>}</th>
+                {r.cells.map((c) => c ? (
+                  <td class="c mono" title={c.relation !== 'ref' && c.relation !== 'nofile' ? t(RELATION_TEXT[c.relation]) : undefined}>
+                    {differs.has(c.relation) && <span class="mk">{RELATION_MARK[c.relation]}</span>}
+                    {c.file?.length ? formatClock(c.file.length) : c.position ? '·' : ''}
+                  </td>
+                ) : <td class="c none">—</td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr><td></td><th scope="row">{t('合计')}</th>{columns.map((c) => <td class="c mono">{sum(c)}</td>)}</tr>
+        </tfoot>
+      </table>
+    </div>
+    {marks.length > 0 && (
+      <p class="legend muted">{marks.map((m) => <span><b>{RELATION_MARK[m as keyof typeof RELATION_MARK]}</b> {t(RELATION_TEXT[m as keyof typeof RELATION_TEXT])}</span>)}</p>
+    )}
+
+    <section class="section">
+      <h2 class="sec-title small">{t('各版本说明')}</h2>
+      <div class="notes">
+        {notes.map((n) => (
+          <div class="note-row"><span class="nm">{n.name}</span>{n.note ? <span class="tx">{n.note}</span> : <span class="tx muted">{t('暂无说明')}</span>}</div>
+        ))}
+      </div>
+    </section>
+  </div>
+</Site>
+
+<style>
+  .ed-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+  .ed-id { min-width: 0; display: flex; align-items: flex-end; gap: 24px; }
+  .mini-stack { position: relative; flex: none; width: 132px; height: 132px; }
+  .mini-stack > * { position: absolute; inset: 0; border-radius: 10px; }
+  .mini-stack .s1 { background: var(--fill2); box-shadow: inset 0 0 0 1px var(--line2); transform: rotate(-6deg); }
+  .mini-stack .s2 { background: var(--fill); box-shadow: inset 0 0 0 1px var(--line2); transform: rotate(4deg); }
+  .mini-stack img { width: 132px; height: 132px; object-fit: cover; box-shadow: var(--sh1); }
+  .mini-stack .cv-none { background: var(--fill2); }
+  .ed-title { min-width: 0; }
+  .ed-title .crumbs { margin-bottom: 14px; }
+  .ed-title .kick { letter-spacing: 0.16em; font-size: 12px; }
+  .ed-title .pg-title { font-size: 68px; margin-top: 8px; }
+  .ed-title .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
+  .acc { color: var(--accent); }
+  .ed-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .ed-cards { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 14px; }
+  .ed-card { display: grid; align-content: start; gap: 6px; padding: 18px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
+  .ed-card:hover { box-shadow: inset 0 0 0 1px var(--line2); }
+  .ed-card.on { box-shadow: inset 0 0 0 1px var(--accent); }
+  .ed-name { font-size: 17px; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+  .ed-sub { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
+  .ed-sum { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .ed-def { justify-self: start; margin-top: 4px; padding: 2px 9px; border-radius: 999px; font-size: 11px; background: var(--accent); color: var(--on); }
+  .scroll-x { overflow-x: auto; margin-top: 36px; }
+  .cmp { width: 100%; }
+  .cmp .n { width: 5%; padding-left: 16px; font-size: 13px; color: var(--muted); }
+  .cmp tbody th { font-weight: 600; }
+  .cmp .c { text-align: right; font-size: 13px; color: var(--ink2); white-space: nowrap; }
+  .cmp thead .c { font-family: var(--sans); }
+  .cmp .none { color: var(--muted); }
+  .cmp .mk { margin-right: 6px; color: var(--accent); }
+  .cmp tfoot th, .cmp tfoot td { height: 52px; border-top: 1px solid var(--line2); }
+  .cmp tfoot th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .cmp tfoot td.c { font-weight: 500; color: var(--ink); }
+  .tsub { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; margin: 14px 0 0; }
+  .legend b { color: var(--accent); font-weight: 600; }
+  .sec-title.small { font-size: 36px; }
+  .notes { margin-top: 18px; }
+  .note-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .nm { font-weight: 700; overflow-wrap: anywhere; }
+  .tx { color: var(--ink2); font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+  @media (max-width: 900px) {
+    .ed-head { padding-top: 16px; }
+    .ed-id { flex-direction: column; align-items: flex-start; }
+    .mini-stack { width: 96px; height: 96px; }
+    .mini-stack img { width: 96px; height: 96px; }
+    .ed-title .pg-title { font-size: 44px; }
+    .ed-cards { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 220px; overflow-x: auto; margin: 0 -20px; padding: 2px 20px 8px; }
+    .note-row { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>

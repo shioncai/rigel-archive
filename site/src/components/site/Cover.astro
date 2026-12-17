@@ -1,0 +1,14 @@
+---
+// A work's cover, or without one its title set in the serif on a soft square (作品库, cards, fans).
+interface Props { src: string | null; title: string; size?: number; class?: string; style?: string; eager?: boolean; noneLabel?: string }
+const { src, title, size = 320, class: cls, style, eager = false, noneLabel } = Astro.props;
+const { t } = Astro.locals;
+---
+
+<span class:list={['cv', cls]} style={style}>
+  {src ? (
+    <img src={src} alt="" width={size} height={size} loading={eager ? 'eager' : 'lazy'} decoding="async" />
+  ) : (
+    <span class="none" aria-hidden="true"><b>{title}</b><i>{noneLabel ?? t('暂无封面')}</i></span>
+  )}
+</span>

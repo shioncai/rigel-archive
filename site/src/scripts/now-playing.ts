@@ -7,7 +7,8 @@
 //                   scrolls them); a click on a line goes there (not in a preview clip)
 //   plain lyrics    shown as they are, with a note that they do not follow the music
 //   no lyrics       the cover alone in the middle, with the title and credits under it
-// On a phone the cover and the lyrics take turns (tabs). Above the player a thin waveform of the track drifts
+// The lyrics, when there are some, sit beside the cover (on a phone they take turns with it, as two tabs); the
+// track's details (版本信息) open under their button, top right. Above the player a thin waveform of the track drifts
 // by as it plays (the peaks the processing program measured, tools/ra derive.py; the sound itself is not
 // touched): what has played a little brighter, what is to come faint, the moment playing brightest, both
 // ends fading out. Its bars rank each moment's loudness within the track, so quiet verses sit low and the
@@ -182,10 +183,8 @@ export function setUpNowPlaying(host: Host) {
     }
     view.classList.toggle('has-lyrics', !!lyrics);
     view.classList.toggle('synced', !!lyrics?.synced);
-    if (!lyrics) {
-      view.classList.remove('tab-lyrics');
-      for (const b of Array.from(view.querySelectorAll('[data-np-tab]'))) b.setAttribute('aria-selected', String(b.getAttribute('data-np-tab') === 'cover'));
-    }
+    // The panel shows the lyrics when there are some, unless the visitor chose another tab.
+    if (!picked || (view.dataset.pane === 'lyrics' && !lyrics)) setPane(defaultPane());
     const credits = $<HTMLElement>('.np-credits');
     credits.replaceChildren(...(info?.credits ?? []).map(([k, v]) => {
       const row = document.createElement('div');
@@ -276,6 +275,7 @@ export function setUpNowPlaying(host: Host) {
     if (!ctx) return;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    const ink = getComputedStyle(view).color; // the page's text colour (it follows the palette)
     const { duration, levels } = wave;
     const speed = matchMedia('(max-width: 760px)').matches ? DRIFT.narrow : DRIFT.wide;
     const step = SLOT / speed; // seconds a bar stands for
@@ -292,12 +292,14 @@ export function setUpNowPlaying(host: Host) {
       // Played bars brighter than coming ones; those at the moment playing brightest of all.
       const near = Math.max(0, 1 - Math.abs(t - now) / NEAR);
       const alpha = (t <= now ? 0.42 : 0.16) + near * (t <= now ? 0.48 : 0.34);
-      ctx.fillStyle = `rgb(255 255 255 / ${alpha.toFixed(3)})`;
+      ctx.fillStyle = ink;
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(x, (height - h) / 2, BAR, h, BAR / 2);
       else ctx.rect(x, (height - h) / 2, BAR, h);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
   }
 
   // ------------------------------------------------------------ following the music
@@ -366,9 +368,36 @@ export function setUpNowPlaying(host: Host) {
     }
   }
 
+  // ------------------------------------------------------------ cover and lyrics (a phone's two tabs)
+  /** The visitor chose a tab in this view (it stays until the view closes). */
+  let picked = false;
+  const defaultPane = () => 'cover';
+  function setPane(pane: string) {
+    if (pane === 'lyrics' && !view.classList.contains('has-lyrics')) pane = 'cover';
+    view.dataset.pane = pane;
+    for (const b of Array.from(view.querySelectorAll<HTMLButtonElement>('[data-np-tab]'))) b.setAttribute('aria-selected', String(b.dataset.npTab === pane));
+    if (pane === 'lyrics') follow(true);
+  }
+
+  // ------------------------------------------------------------ 版本信息
+  const infoButton = $<HTMLButtonElement>('.np-info-btn');
+  const infoBox = $<HTMLElement>('.np-info');
+  function showDetails(on: boolean) {
+    infoBox.hidden = !on;
+    infoButton.setAttribute('aria-expanded', String(on));
+  }
+  infoButton.addEventListener('click', () => showDetails(!!infoBox.hidden));
+  // A touch or click anywhere else closes them (pointerdown: a phone sends no click for a tap on nothing).
+  document.addEventListener('pointerdown', (e) => {
+    if (infoBox.hidden) return;
+    const path = e.composedPath();
+    if (!path.includes(infoBox) && !path.includes(infoButton)) showDetails(false);
+  });
+
   function open(step = true) {
     if (opened || !host.current()) return;
     opened = true;
+    picked = false;
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     view.hidden = false;
     opening = -1;
@@ -384,6 +413,8 @@ export function setUpNowPlaying(host: Host) {
       history.pushState({ ...(saved ?? {}), nowPlaying: true }, '');
     }
     $<HTMLElement>('.np-close').focus({ preventScroll: true });
+    setPane(defaultPane());
+    showDetails(false);
     follow(true);
     startFollowing();
   }
@@ -436,8 +467,9 @@ export function setUpNowPlaying(host: Host) {
   $('.np-close').addEventListener('click', () => close());
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !opened) return;
-    // The player's menus close first (scripts/player.ts).
+    // The player's menus and the details close first (scripts/player.ts).
     if (document.querySelector('.pl-qmenu:not([hidden]), .pl-queue:not([hidden])')) return;
+    if (!infoBox.hidden) return showDetails(false);
     close();
   });
   // The album link: close first, then go (so the history holds no step of the view).
@@ -455,14 +487,11 @@ export function setUpNowPlaying(host: Host) {
       a.remove();
     });
   });
-  // On a phone the cover and the lyrics take turns.
   view.addEventListener('click', (e) => {
     const tab = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-np-tab]');
     if (!tab) return;
-    const lyrics = tab.dataset.npTab === 'lyrics';
-    view.classList.toggle('tab-lyrics', lyrics);
-    for (const b of Array.from(view.querySelectorAll<HTMLButtonElement>('[data-np-tab]'))) b.setAttribute('aria-selected', String(b === tab));
-    if (lyrics) follow(true);
+    picked = true;
+    setPane(tab.dataset.npTab ?? 'cover');
   });
 
   return {

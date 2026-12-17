@@ -24,7 +24,8 @@ interface Item {
   exp: number | null;
 }
 type Repeat = 'off' | 'all' | 'one';
-interface Saved { queue: Item[]; index: number; time: number; shuffle: boolean; repeat: Repeat; pref: Kind; volume: number }
+/** `length`: the current track's length when known (the home page's 继续收听 shows how far it got). */
+interface Saved { queue: Item[]; index: number; time: number; shuffle: boolean; repeat: Repeat; pref: Kind; volume: number; length: number | null }
 
 /** A version's kind (sources kept from before versions had one: lossless or not). */
 const kindOf = (s: Source): Kind => s.kind ?? (s.lossless === false ? 'lossy' : 'lossless');
@@ -32,6 +33,27 @@ const kindOf = (s: Source): Kind => s.kind ?? (s.lossless === false ? 'lossy' : 
 const ORDER: Record<Kind, Kind[]> = { lossless: ['lossless', 'original', 'lossy'], original: ['original', 'lossless', 'lossy'], lossy: ['lossy', 'lossless', 'original'] };
 
 const KEY = 'rigel.player';
+/**
+ * 继续收听 on the home page: the lists played before the one in the player, newest first, each from the track and
+ * second it had got to (a list left for another one goes here; a track almost over does not).
+ */
+const RECENT = 'rigel.player.recent';
+interface Recent { queue: Item[]; time: number; length: number | null }
+function readRecent(): Recent[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT) ?? '[]') as Recent[];
+    return Array.isArray(list) ? list.filter((r) => r && Array.isArray(r.queue) && r.queue.length && typeof r.queue[0]?.title === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function writeRecent(list: Recent[]) {
+  try {
+    localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 4)));
+  } catch {
+    // private mode or full
+  }
+}
 const root = document.getElementById('player');
 if (root && !root.dataset.ready) {
   root.dataset.ready = '1';
@@ -66,7 +88,7 @@ function setUp(root: HTMLElement) {
 
   // ------------------------------------------------------------ keeping it
   function restore(): Saved {
-    const fallback: Saved = { queue: [], index: 0, time: 0, shuffle: false, repeat: 'off', pref: 'lossless', volume: 1 };
+    const fallback: Saved = { queue: [], index: 0, time: 0, shuffle: false, repeat: 'off', pref: 'lossless', volume: 1, length: null };
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<Saved> & { saver?: boolean }) | null;
       if (!raw || !Array.isArray(raw.queue)) return fallback;
@@ -79,6 +101,7 @@ function setUp(root: HTMLElement) {
         // Before the menu there was only 省流 on or off.
         pref: raw.pref === 'original' || raw.pref === 'lossy' || raw.pref === 'lossless' ? raw.pref : raw.saver ? 'lossy' : 'lossless',
         volume: typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : 1,
+        length: typeof raw.length === 'number' && raw.length > 0 ? raw.length : null,
       };
     } catch {
       return fallback;
@@ -89,6 +112,7 @@ function setUp(root: HTMLElement) {
     if (!now && Date.now() - lastSave < 4000) return;
     lastSave = Date.now();
     try {
+      if (loaded === state.index && Number.isFinite(audio.duration) && audio.duration > 0) state.length = audio.duration;
       localStorage.setItem(KEY, JSON.stringify({ ...state, time: loaded === state.index ? audio.currentTime : state.time }));
     } catch {
       // private mode or full: the player still works, it is just not kept
@@ -145,6 +169,7 @@ function setUp(root: HTMLElement) {
   async function load(index: number, opts: { play: boolean; time?: number }): Promise<void> {
     const item = state.queue[index];
     if (!item) return;
+    if (index !== state.index) state.length = null;
     state.index = index;
     if (item.exp && item.exp * 1000 < Date.now() + 60_000) await refresh(item);
     const chosen = pick(item);
@@ -214,15 +239,30 @@ function setUp(root: HTMLElement) {
     else audio.pause();
   }
 
-  /** Play these tracks from `start` (the page's list becomes the queue). */
-  function playList(items: Item[], start: number) {
+  /** Play these tracks from `start` (the page's list becomes the queue), from `time` seconds into it. */
+  function playList(items: Item[], start: number, time = 0) {
     const playable = items.filter((i) => i.sources && i.sources.length);
     if (!playable.length) return toast(L.nothing);
     const first = Math.max(0, playable.indexOf(items[start]));
+    keepForLater(playable, playable[first]);
     state.queue = playable;
     state.index = first;
     reorder(state.shuffle);
-    load(first, { play: true });
+    load(first, { play: true, time });
+  }
+
+  /** The list playing goes to 继续收听 when another one takes its place (not when the new one has its track). */
+  function keepForLater(next: Item[], start: Item | undefined) {
+    const was = current();
+    const here = loaded === state.index;
+    const at = here ? audio.currentTime : state.time;
+    const length = here && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : state.length;
+    let list = readRecent().filter((r) => !start?.file || r.queue[0].file !== start.file);
+    const moved = was && !next.some((i) => (i.file ?? i.title) === (was.file ?? was.title));
+    if (moved && at > 5 && !(length && at > length - 8)) {
+      list = [{ queue: state.queue.slice(state.index, state.index + 50), time: at, length }, ...list.filter((r) => r.queue[0].file !== was!.file)];
+    }
+    writeRecent(list);
   }
 
   // ------------------------------------------------------------ showing it
@@ -286,6 +326,7 @@ function setUp(root: HTMLElement) {
     nowPlaying.update();
   }
 
+  /** The queue, in the player's list (its button). */
   function drawQueue() {
     const list = queueBox.querySelector('ol')!;
     list.replaceChildren(...state.queue.map((item, i) => {
@@ -296,7 +337,7 @@ function setUp(root: HTMLElement) {
       button.dataset.index = String(i);
       const n = document.createElement('span');
       n.className = 'q-n';
-      n.textContent = String(i + 1);
+      n.textContent = String(i + 1).padStart(2, '0');
       const text = document.createElement('span');
       text.textContent = item.title;
       const sub = document.createElement('span');
@@ -509,18 +550,17 @@ function setUp(root: HTMLElement) {
         tag.textContent = L.defaultMark;
         text.appendChild(tag);
       }
-      const hint = document.createElement('span');
-      hint.className = 'qm-hint';
-      hint.textContent = s.locked ? L.locked : s.span ? L.clipHint : kind === 'original' ? L.originalHint : kind === 'lossy' ? L.saverHint : s.same ? L.losslessHint : L.losslessOtherHint;
-      text.appendChild(hint);
+      if (s.locked) {
+        const hint = document.createElement('span');
+        hint.className = 'qm-hint';
+        hint.textContent = L.locked;
+        text.appendChild(hint);
+      }
       b.appendChild(dot);
       b.appendChild(text);
       return b;
     });
-    const foot = document.createElement('div');
-    foot.className = 'qm-foot';
-    foot.textContent = L.remember;
-    qmenu.replaceChildren(head, ...rows, foot);
+    qmenu.replaceChildren(head, ...rows);
   }
   function closeVersions() {
     qmenu.hidden = true;
@@ -529,6 +569,7 @@ function setUp(root: HTMLElement) {
   $('.pl-quality').addEventListener('click', (e) => {
     e.stopPropagation();
     if (!qmenu.hidden) return closeVersions();
+    closeQueue();
     drawVersions();
     qmenu.hidden = false;
     $('.pl-quality').setAttribute('aria-expanded', 'true');
@@ -550,11 +591,13 @@ function setUp(root: HTMLElement) {
     render();
     save(true);
   });
-  document.addEventListener('click', (e) => {
-    if (!qmenu.hidden && !(e.target as HTMLElement).closest('.pl-qmenu')) closeVersions();
+  document.addEventListener('pointerdown', (e) => {
+    if (!qmenu.hidden && !(e.target as HTMLElement).closest('.pl-qmenu, .pl-quality')) closeVersions();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !qmenu.hidden) closeVersions();
+    if (e.key !== 'Escape') return;
+    if (!qmenu.hidden) closeVersions();
+    closeQueue();
   });
   seek.addEventListener('input', () => {
     seeking = true;
@@ -570,10 +613,21 @@ function setUp(root: HTMLElement) {
     state.volume = audio.volume;
     save();
   });
+  function closeQueue() {
+    queueBox.hidden = true;
+    $('.pl-queue-btn').setAttribute('aria-expanded', 'false');
+  }
   $('.pl-queue-btn').addEventListener('click', () => {
     queueBox.hidden = !queueBox.hidden;
     $('.pl-queue-btn').setAttribute('aria-expanded', String(!queueBox.hidden));
     if (!queueBox.hidden) drawQueue();
+  });
+  // A touch or click anywhere outside the queue (and its button) closes it: pointerdown, as a phone sends no click
+  // for a tap on nothing (iOS).
+  document.addEventListener('pointerdown', (e) => {
+    if (queueBox.hidden) return;
+    const path = e.composedPath();
+    if (!path.includes(queueBox) && !path.includes($('.pl-queue-btn'))) closeQueue();
   });
   queueBox.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-index]');
@@ -641,7 +695,40 @@ function setUp(root: HTMLElement) {
     const all = target.closest<HTMLElement>('[data-play-all]');
     if (all) {
       const items = itemsIn(document.querySelector(all.dataset.playAll ?? '')).map(itemOf).filter((i): i is Item => !!i);
-      playList(items, 0);
+      if (all.dataset.order) state.shuffle = all.dataset.order === 'shuffle';
+      playList(items, state.shuffle && all.dataset.order === 'shuffle' ? Math.floor(Math.random() * items.length) : 0);
+      return;
+    }
+    // A list the page does not carry itself (a whole era, a series): asked for from /api/queue.
+    const remote = target.closest<HTMLElement>('[data-play-url]');
+    if (remote) {
+      remote.setAttribute('aria-busy', 'true');
+      try {
+        const sep = remote.dataset.playUrl!.includes('?') ? '&' : '?';
+        const res = await fetch(`${remote.dataset.playUrl}${sep}lang=${encodeURIComponent(document.documentElement.lang)}`, { headers: { accept: 'application/json' } });
+        const items = res.ok ? ((await res.json()) as Item[]) : [];
+        if (remote.dataset.order) state.shuffle = remote.dataset.order === 'shuffle';
+        if (items.length) playList(items, state.shuffle ? Math.floor(Math.random() * items.length) : 0);
+        else toast(L.nothing);
+      } finally {
+        remote.removeAttribute('aria-busy');
+      }
+      return;
+    }
+    // 继续收听 (the home page): what this browser was playing (0), or a list played before it (1, 2 …), from
+    // where it stopped.
+    const resume = target.closest<HTMLElement>('[data-resume]');
+    if (resume) {
+      const n = Number(resume.dataset.resume) || 0;
+      if (!n) {
+        if (current()) toggle();
+        return;
+      }
+      const list = readRecent();
+      const entry = list[n - 1];
+      if (!entry) return;
+      writeRecent(list.filter((_, i) => i !== n - 1));
+      playList(entry.queue, 0, entry.time);
       return;
     }
     const random = target.closest<HTMLElement>('[data-play-random]');

@@ -1,0 +1,179 @@
+---
+// 年表 (设计文档「公开站方案 · 2026-12 改版」): every year since the first work — the works' releases (listed by
+// themselves), the events they premiered at, and the entries this site writes itself (名义 changes, music games,
+// others; lib/public/content.ts), newest first. Narrowed by kind, or to 重点. Years on the left jump down the page.
+import Site from '../../layouts/Site.astro';
+import Sky from '../../components/site/Sky.astro';
+import { publicDb } from '../../lib/db';
+import { isSiteLang } from '../../lib/i18n';
+import { publicWorks } from '../../lib/public/catalog';
+import { publicTimeline, TIMELINE_KINDS, type TimelineEntry, type TimelineKind } from '../../lib/public/content';
+import { NO_MEDIA, publicUrls } from '../../lib/public/media';
+import { pagesFor } from '../../lib/public/paths';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const database = publicDb();
+const ctx = { t, lang, urls: (await publicUrls()) ?? NO_MEDIA };
+const pages = pagesFor(lang);
+const works = await publicWorks(database, ctx);
+const all = await publicTimeline(database, ctx, works);
+const q = Astro.url.searchParams;
+const kind = TIMELINE_KINDS.includes(q.get('kind') as TimelineKind) ? (q.get('kind') as TimelineKind) : null;
+const featured = q.get('featured') === '1' ? '1' : null;
+const entries = all.filter((e) => (!kind || e.kind === kind) && (!featured || e.featured));
+const KIND_LABEL: Record<TimelineKind, string> = { release: t('发行'), event: t('活动'), era: t('名义'), game: t('音游'), other: t('其他') };
+const link = (change: { kind?: string | null; featured?: string | null }) => pages.timeline({ kind, featured, ...change });
+const years = [...new Set(entries.map((e) => e.date.slice(0, 4)))].sort().reverse();
+const ofYear = (y: string) => entries.filter((e) => e.date.startsWith(y));
+const first = all.map((e) => e.date.slice(0, 4)).sort()[0];
+const day = (e: TimelineEntry) => e.date.length > 4 ? e.date.slice(5) : '';
+const summary = (list: TimelineEntry[]) => {
+  const n = list.filter((e) => e.kind === 'release').length;
+  const ev = list.filter((e) => e.kind === 'event').length;
+  const other = list.length - n - ev;
+  return [n ? t('{n} 个作品', { n }) : null, ev ? t('{n} 次活动', { n: ev }) : null, other ? t('{n} 条其他', { n: other }) : null].filter(Boolean).join(' · ');
+};
+---
+
+<Site title={t('年表')} section="timeline" description={t('Rigël Theatre 的发行、活动、名义更替与音游收录。')}>
+  <section class="top">
+    <Sky name="ursa-major" />
+    <div class="wrap pg-head">
+      <div>
+        <h1 class="pg-title">{t('年表')}</h1>
+        <p class="lead">{first ? t('{year} 年至今活动', { year: first }) : t('作品正在整理中，整理好的作品会陆续公开。')}</p>
+      </div>
+      <nav class="chips" aria-label={t('筛选')}>
+        <a class="fc" href={link({ kind: null })} aria-current={!kind ? 'true' : undefined}>{t('全部')}</a>
+        {TIMELINE_KINDS.filter((k) => all.some((e) => e.kind === k)).map((k) => <a class="fc" href={link({ kind: k })} aria-current={kind === k ? 'true' : undefined}>{KIND_LABEL[k]}</a>)}
+        <a class="fc o" href={link({ featured: featured ? null : '1' })} aria-current={featured ? 'true' : undefined}>{t('只看重点')}</a>
+      </nav>
+    </div>
+  </section>
+
+  <div class="wrap tl-body">
+    {years.length > 1 && (
+      <nav class="rail" aria-label={t('年份')}>
+        {years.map((y) => <a class="mono" href={`#y${y}`}><span>{y}</span><span class="muted">{ofYear(y).length}</span></a>)}
+      </nav>
+    )}
+    <div class="years">
+      {years.length === 0 && <p class="empty">{t('没有符合条件的条目。')}</p>}
+      {years.map((y) => {
+        const list = ofYear(y);
+        const covers = list.map((e) => e.work?.cover).filter(Boolean).slice(0, 4) as string[];
+        return (
+          <section class="year" id={`y${y}`}>
+            <div class="yh">
+              <h2 class="serif">{y}</h2>
+              <span class="mono muted">{summary(list)}</span>
+              {covers.length > 0 && (
+                <span class="mini" aria-hidden="true" style={`width: ${64 + (covers.length - 1) * 23}px`}>
+                  {covers.map((c, i) => <img src={c} alt="" loading="lazy" style={`left: ${i * 23}px; transform: rotate(${(i - (covers.length - 1) / 2) * 7}deg)`} />)}
+                </span>
+              )}
+            </div>
+            <ol class="entries">
+              <span class="spine" aria-hidden="true"></span>
+              {list.map((e) => {
+                const body = (
+                  <>
+                    {e.work && (e.work.cover ? <img class="ecv" src={e.work.cover} alt="" loading="lazy" /> : <span class="ecv blank"></span>)}
+                    <span class="et">
+                      <span class="eh">
+                        <span class:list={['mono', 'kind', e.kind]}>{KIND_LABEL[e.kind]}</span>
+                        <span class:list={['title', { big: e.featured && e.kind === 'release' }]}>{e.title}</span>
+                        {e.featured && <span class="mono star">{t('重点')}</span>}
+                      </span>
+                      {e.detail && <span class="detail">{e.detail}</span>}
+                    </span>
+                  </>
+                );
+                return (
+                  <li class:list={['entry', e.kind, { featured: e.featured }]}>
+                    <span class="dot" aria-hidden="true"></span>
+                    <span class="mono when">{day(e)}</span>
+                    {e.href ? <a class="row erow" href={e.href} target={e.external ? '_blank' : undefined} rel={e.external ? 'noopener' : undefined}>{body}</a> : <span class="erow">{body}</span>}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
+    </div>
+  </div>
+</Site>
+
+<style>
+  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tl-body { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 40px; padding-top: 8px; }
+  .rail { position: sticky; top: 16px; align-self: start; display: grid; gap: 2px; padding-top: 36px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: none; }
+  .rail a { display: flex; justify-content: space-between; gap: 10px; padding: 4px 10px; border-radius: 8px; font-size: 13px; }
+  .rail a:hover { background: var(--fill); }
+  .rail a.on { background: var(--fill2); font-weight: 600; }
+  .years { min-width: 0; grid-column: 2; }
+  .rail + .years { grid-column: auto; }
+  .year { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; padding: 36px 0; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+  .yh { position: relative; align-self: start; display: grid; gap: 14px; }
+  .yh h2 { margin: 0; font-size: 64px; font-weight: 600; line-height: 0.9; }
+  .yh .mono { font-size: 12px; }
+  .mini { position: relative; display: block; height: 82px; }
+  .mini img { position: absolute; top: 10px; width: 64px; height: 64px; border-radius: 8px; object-fit: cover; box-shadow: var(--sh3); }
+  .entries { position: relative; list-style: none; margin: 0; padding: 0; }
+  .spine { position: absolute; left: 8px; top: 8px; bottom: 8px; width: 1px; background: var(--line2); }
+  .entry { position: relative; display: flex; gap: 18px; padding: 12px 0 12px 34px; }
+  .dot { position: absolute; left: 4px; top: 22px; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .entry.featured .dot { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .entry.event .dot, .entry.era .dot, .entry.game .dot, .entry.other .dot { left: 3px; width: 11px; height: 11px; background: var(--bg); box-shadow: inset 0 0 0 2px var(--accent); }
+  .when { width: 52px; flex: none; padding-top: 2px; font-size: 12px; color: var(--muted); }
+  .erow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+  a.erow { margin: -8px 0; padding: 8px 10px; border-radius: 12px; }
+  .ecv { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; flex: none; box-shadow: var(--sh3); }
+  .ecv.blank { background: var(--fill2); box-shadow: none; }
+  .et { display: grid; gap: 2px; min-width: 0; }
+  .eh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .kind { padding: 1px 8px; border-radius: 999px; font-size: 11px; color: var(--ink2); background: var(--fill); }
+  .kind.event, .kind.era, .kind.game, .kind.other { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .title { font-weight: 700; overflow-wrap: anywhere; }
+  .title.big { font-weight: 800; font-size: 17px; }
+  .star { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--accent); color: var(--on); }
+  .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .entry:not(.release) .detail { font-size: 14px; color: var(--ink2); }
+  @media (max-width: 900px) {
+    .pg-head { padding-top: 16px; }
+    .tl-body { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .rail { position: sticky; top: 0; z-index: 5; display: flex; overflow-x: auto; padding: 8px 20px; margin: 0 -20px; max-height: none; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+    .rail a { flex: none; }
+    .years, .rail + .years { grid-column: auto; }
+    .year { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 28px 0; scroll-margin-top: 56px; }
+    .yh { display: flex; align-items: baseline; gap: 14px; }
+    .yh h2 { font-size: 44px; }
+    .mini { display: none; }
+    .when { width: 40px; }
+    .ecv { width: 44px; height: 44px; }
+  }
+</style>
+
+<script>
+  // The year in view is marked in the rail.
+  function watch() {
+    const links = new Map(Array.from(document.querySelectorAll<HTMLAnchorElement>('.rail a')).map((a) => [a.getAttribute('href')!.slice(1), a]));
+    if (!links.size) return;
+    const seen = new IntersectionObserver((list) => {
+      for (const e of list) {
+        if (!e.isIntersecting) continue;
+        for (const [id, a] of links) a.classList.toggle('on', id === e.target.id);
+      }
+    }, { rootMargin: '0px 0px -70% 0px' });
+    for (const id of links.keys()) {
+      const el = document.getElementById(id);
+      if (el) seen.observe(el);
+    }
+    document.addEventListener('astro:before-swap', () => seen.disconnect(), { once: true });
+  }
+  document.addEventListener('astro:page-load', watch);
+</script>

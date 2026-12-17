@@ -34,6 +34,8 @@ type Row = {
 
 export interface NavEdition {
   id: string; name: string; sub: string; cover: string | null;
+  /** Rows in its track list. */
+  tracks: number;
   /** Its page leads with videos (a PV): the cover is a video's poster frame. */
   video: boolean;
 }
@@ -42,6 +44,10 @@ export interface Line {
   sources: Source[] | null;
   file: string | null; // the file played (the player asks for new addresses by it)
   song: string | null; // the song's page
+  /** The song's other public recordings (other track entries, in this work or others). */
+  others: number;
+  /** When only some of the work's editions have this track: their names (「仅 Bandcamp 版」). */
+  onlyIn: string[] | null;
   /** Only a preview clip is played: the part of the track it is (seconds). */
   clip: [number, number] | null;
   /** A preview clip is wanted but not cut yet. */
@@ -86,7 +92,7 @@ export interface ChosenView {
   credits: [string, string][];
   description: string | null; // the release's, on its default edition
   descriptionOriginal: boolean; // no translation in the page's language: the original is shown (marked 「原文」)
-  note: string | null; // an edition without tracks
+  note: string | null; // the edition's own note (本站备注)
   covers: { src: string; n: number }[];
   /** An edition that is only videos (a PV: no track list, no audio, no pictures): they take the cover's place. */
   videos: Video[];
@@ -110,6 +116,8 @@ export interface ReleaseView {
   release: ReleaseRow & { era_name: string };
   formLabel: string;
   subline: string; // subtitle · years · editions
+  /** The title's translation shown under it (the page's language first), when there is one. */
+  subtitle: string | null;
   /** The release's own pages elsewhere (its 链接): the circle's special page, shops, streaming. */
   pages: { label: string; href: string }[];
   editions: NavEdition[];
@@ -352,9 +360,10 @@ export async function loadReleaseView(
   const view: ReleaseView = {
     release,
     formLabel: forms.label(release.form, t),
+    subtitle: subtitles[0] ?? null,
     subline: [subtitles[0], years.length ? (years.length > 1 ? `${years[0]}–${years.at(-1)}` : years[0]) : release.release_date, shown.length ? t('{n} 个版本', { n: shown.length }) : null].filter(Boolean).join(' · '),
     pages: releasePages(release.links, t),
-    editions: shown.map((e) => ({ id: e.id, name: editionName(e), sub: navSub(e), cover: coversOf(e)[0]?.src ?? null, video: leadVideos(e.id).length > 0 })),
+    editions: shown.map((e) => ({ id: e.id, name: editionName(e), sub: navSub(e), cover: coversOf(e)[0]?.src ?? null, video: leadVideos(e.id).length > 0, tracks: trackCounts.get(e.id) ?? 0 })),
     chosen: null,
     compare: compareView ? await publicComparison(release.id, new Set(shown.map((e) => e.id))) : null,
     compareNames: new Map(shown.map((e) => [e.id, editionName(e)])),
@@ -493,6 +502,23 @@ export async function loadReleaseView(
   });
   const attachments = others.length ? settle(top) : null;
 
+  // A song's other public recordings, and the editions each track is in (of those with a track list).
+  const songIds = [...new Set(raws.map((l) => l.row.song_id as string | null).filter((x): x is string => !!x))];
+  const { results: songCounts } = songIds.length
+    ? await database
+      .prepare(
+        `SELECT t.song_id, count(DISTINCT t.id) AS n FROM tracks t JOIN edition_tracks et ON et.track_id = t.id JOIN editions e ON e.id = et.edition_id
+         JOIN releases r ON r.id = e.release_id
+         WHERE t.song_id IN (SELECT value FROM json_each(?)) AND r.state = 'published' AND e.status IN ('collected', 'partial') AND e.pub_shown = 1
+         GROUP BY t.song_id`,
+      )
+      .bind(JSON.stringify(songIds))
+      .all<{ song_id: string; n: number }>()
+    : { results: [] };
+  const recordings = new Map(songCounts.map((c) => [c.song_id, c.n]));
+  const withLists = shown.filter((e) => (trackCounts.get(e.id) ?? 0) > 0);
+  const editionsOf = (trackId: string) => withLists.filter((e) => navRows.some((r) => r.edition_id === e.id && r.track_id === trackId));
+
   view.chosen = {
     id: chosen.id,
     name: editionName(chosen),
@@ -504,7 +530,7 @@ export async function loadReleaseView(
     credits,
     description: description && chosen.is_default ? description : null,
     descriptionOriginal: !translated && opts.lang !== 'ja',
-    note: !withTracks ? chosen.note : null,
+    note: chosen.note || null,
     covers,
     videos: lead,
     differentCovers: new Set(raws.map((l) => l.cover).filter(Boolean)).size > 1,
@@ -519,6 +545,12 @@ export async function loadReleaseView(
       sources: l.src ? versionsOf(l.src) : null,
       file: l.src?.id ?? null,
       song: l.row.song_id ? links.song(l.row.song_id) : null,
+      others: l.row.song_id ? Math.max(0, (recordings.get(l.row.song_id as string) ?? 1) - 1) : 0,
+      onlyIn: (() => {
+        if (!l.row.track_id || withLists.length < 2) return null;
+        const has = editionsOf(l.row.track_id as string);
+        return has.length < withLists.length ? has.map(editionName) : null;
+      })(),
       clip: l.src && access(l.src).play === 'clip' ? (versionsOf(l.src).find((v) => v.span)?.span ?? null) : null,
       preparing: !l.src && !!l.row.track_id && !!clipWanted(l.row.track_id),
     })),

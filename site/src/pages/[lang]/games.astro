@@ -1,0 +1,102 @@
+---
+// 音游收录 (设计文档「公开站方案 · 2026-12 改版」): the music games that carry the circle's songs — each game with
+// its game versions (playable where this site has the game's audio), each linked to its song's page to compare
+// with the original. Under Sagitta.
+import Site from '../../layouts/Site.astro';
+import Icon from '../../components/site/Icon.astro';
+import Sky from '../../components/site/Sky.astro';
+import { publicDb } from '../../lib/db';
+import { isSiteLang } from '../../lib/i18n';
+import { playItem } from '../../lib/public/catalog';
+import { NO_MEDIA, publicUrls } from '../../lib/public/media';
+import { pagesFor } from '../../lib/public/paths';
+import { publicGames } from '../../lib/public/songs';
+
+if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
+const { t, lang } = Astro.locals;
+const pages = pagesFor(lang);
+const games = (await publicGames(publicDb(), { t, lang, urls: (await publicUrls()) ?? NO_MEDIA })).sort((a, b) => b.tracks.length - a.tracks.length);
+const withAudio = games.filter((g) => g.tracks.some((l) => l.sources)).length;
+// Songs in the most games.
+const gamesOf = new Map<string, { title: string; games: Set<string> }>();
+for (const g of games) {
+  for (const l of g.tracks) {
+    const s = g.songs.get(l.track);
+    if (!s) continue;
+    const entry = gamesOf.get(s.id) ?? { title: s.title, games: new Set<string>() };
+    entry.games.add(g.name);
+    gamesOf.set(s.id, entry);
+  }
+}
+const most = [...gamesOf.entries()].filter(([, v]) => v.games.size > 1).sort((a, b) => b[1].games.size - a[1].games.size).slice(0, 4);
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const anyAudio = games.some((g) => g.tracks.some((l) => l.sources));
+---
+
+<Site title={t('音游收录')} section="songs" description={t('收录了 Rigël Theatre 乐曲的音乐游戏，以及各游戏里的版本。')}>
+  <section class="top">
+    <Sky name="sagitta" />
+    <div class="wrap pg-head">
+      <div>
+        <nav class="crumbs" aria-label={t('位置')}><a href={pages.songs()}>{t('乐曲')}</a><span aria-hidden="true">/</span><span>{t('音游收录')}</span></nav>
+        <h1 class="pg-title">{t('音游收录')}</h1>
+        <p class="lead">{t('{n} 款音乐游戏收录了 Rigël Theatre 的乐曲，本站收录了其中 {m} 款的游戏音源。每首都链到它的乐曲页，可以对照原曲。', { n: games.length, m: withAudio })}</p>
+      </div>
+      {anyAudio && <button type="button" class="btn p" data-play-all="#games" data-order="shuffle"><Icon name="shuffle" size={17} />{t('随机播放音游版本')}</button>}
+    </div>
+  </section>
+
+  <div class="wrap">
+    {most.length > 0 && (
+      <p class="most"><span class="kick">{t('收录最多')}</span>{most.map(([id, v], i) => <>{i > 0 && t('、')}<a href={pages.song(id)} class="ul">{v.title}</a>（{[...v.games].join(t('、'))}）</>)}</p>
+    )}
+    {games.length === 0 ? <p class="empty">{t('还没有收录音游版本。')}</p> : (
+      <div class="games" id="games">
+        {games.map((g) => (
+          <article class="game card">
+            <div class="gh"><h2>{g.name}</h2><span class="mono muted">{g.tracks.length ? t('{n} 个音源', { n: g.tracks.length }) : t('暂无音源')}</span></div>
+            <ul data-queue>
+              {g.tracks.map((l) => {
+                const s = g.songs.get(l.track);
+                return (
+                  <li class="row g-row" data-track={l.sources ? JSON.stringify(playItem(l)) : undefined} data-file={l.file ?? undefined}>
+                    {l.sources ? (
+                      <button type="button" class="g-play" data-play aria-label={t('播放 {title}', { title: l.title })}><Icon name="play" size={14} class="i-play" /><Icon name="pause" size={14} class="i-pause" /></button>
+                    ) : <span class="g-play off" aria-hidden="true"><Icon name="play" size={14} /></span>}
+                    {s ? <a class="g-t" href={pages.song(s.id)}>{l.title}</a> : <span class="g-t">{l.title}</span>}
+                    {s && plain(s.title) !== plain(l.title).slice(0, plain(s.title).length) && <span class="g-song muted">{t('乐曲 {title}', { title: s.title })}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </article>
+        ))}
+      </div>
+    )}
+  </div>
+</Site>
+
+<style>
+  .pg-head { padding-top: 36px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+  .pg-head .crumbs { margin-bottom: 14px; }
+  .pg-head .lead { margin: 12px 0 0; max-width: 620px; font-size: 15px; }
+  .most { margin: 0 0 22px; padding: 16px 20px; border-radius: 14px; background: var(--fill); font-size: 14px; color: var(--ink2); }
+  .most .kick { margin-right: 12px; }
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 16px; align-items: start; }
+  .game { display: grid; align-content: start; gap: 4px; padding: 22px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .gh { display: flex; align-items: baseline; gap: 12px; }
+  .gh h2 { margin: 0 auto 0 0; font-size: 20px; font-weight: 800; }
+  .gh .mono { font-size: 12px; }
+  .game ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .g-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; margin: 0 -10px; border-radius: 10px; }
+  .g-row.now { background: var(--fill2); }
+  .g-play { width: 28px; height: 28px; flex: none; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
+  .g-play:hover, .g-row.now .g-play { color: var(--accent); }
+  .g-play.off { opacity: 0.35; cursor: default; }
+  .g-play :global(.i-pause), .g-row:global(.playing) .g-play :global(.i-play) { display: none; }
+  .g-row:global(.playing) .g-play :global(.i-pause) { display: block; }
+  .g-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  a.g-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .g-song { font-size: 12px; text-align: right; }
+  @media (max-width: 900px) { .pg-head { padding-top: 16px; } }
+</style>
