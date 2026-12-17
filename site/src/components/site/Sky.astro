@@ -2,7 +2,10 @@
 // A faint real constellation in a page's margin (设计文档「公开站方案 · 外观」): star positions and figures from
 // d3-celestial (© Olaf Frohn, BSD licence; Hipparcos), drawn once for the design canvas and kept here as SVG.
 // Each band is 1440 px wide and centred on the page, so a figure keeps its place beside the content; a mask fades
-// it out before it reaches the text. Purely decorative (aria-hidden).
+// it out before it reaches the text. On a phone (640 px or less) the centre of the band would put most figures behind the title, so
+// a figure with `fit` moves to the top right of the screen, smaller; on a tablet (641–900 px) it follows the page's
+// title instead, where the right holds the page's buttons. `fit`: the figure's left and right edges and top on the
+// band, its scale, and on a tablet how far after the content's left edge it starts. Purely decorative (aria-hidden).
 import aquila from '../../assets/sky/aquila.svg?raw';
 import aries from '../../assets/sky/aries.svg?raw';
 import cassiopeia from '../../assets/sky/cassiopeia.svg?raw';
@@ -23,27 +26,31 @@ const around = (rx: number, ry: number, x: number, y: number) => `radial-gradien
 const SKIES = {
   orion: { svg: orion, outer: 'fade-x', inner: 'fade-y' }, // 首页: Rigel is β Orionis
   taurus: { svg: taurus, outer: 'fade-w', inner: 'fade-y' }, // 作品页, with the Pleiades
-  cassiopeia: { svg: cassiopeia, outer: 'fade-lx', inner: 'fade-ly' }, // 作品库
+  cassiopeia: { svg: cassiopeia, outer: 'fade-lx', inner: 'fade-ly', fit: [405, 720, 100, 0.58, 230] }, // 作品库
   lyra: { svg: lyra, outer: 'fade-f' }, // the footer
-  gemini: { svg: gemini, mask: around(235, 102, 735, 136) }, // 版本对照
-  delphinus: { svg: delphinus, mask: around(220, 104, 710, 134) }, // 乐曲索引
-  aries: { svg: aries, mask: around(230, 120, 700, 180) }, // 乐曲页
-  'ursa-major': { svg: ursaMajor, mask: around(255, 104, 575, 134) }, // 年表
-  'corona-borealis': { svg: coronaBorealis, mask: around(220, 95, 730, 237) }, // 名义页
-  aquila: { svg: aquila, mask: around(215, 96, 1165, 142) }, // 系列页
-  sagitta: { svg: sagitta, mask: around(220, 92, 690, 138) }, // 音游收录
-  corvus: { svg: corvus, mask: around(220, 104, 690, 134) }, // 资料库
-  'ursa-minor': { svg: ursaMinor, mask: around(240, 100, 690, 134) }, // 关于
+  gemini: { svg: gemini, mask: around(235, 102, 735, 136), fit: [700, 778, 84, 1, 190] }, // 版本对照
+  delphinus: { svg: delphinus, mask: around(220, 104, 710, 134), fit: [662, 780, 78, 0.9, 210] }, // 乐曲索引
+  aries: { svg: aries, mask: around(230, 120, 700, 180), fit: [610, 796, 108, 0.8, 210] }, // 乐曲页
+  'ursa-major': { svg: ursaMajor, mask: around(255, 104, 575, 134), fit: [474, 680, 80, 0.8, 210] }, // 年表
+  'corona-borealis': { svg: coronaBorealis, mask: around(220, 95, 730, 237), fit: [652, 826, 192, 0.85, 210] }, // 名义页
+  aquila: { svg: aquila, mask: around(215, 96, 1165, 142), fit: [1130, 1220, 96, 1, 260] }, // 系列页
+  sagitta: { svg: sagitta, mask: around(220, 92, 690, 138), fit: [636, 790, 96, 0.82, 360] }, // 音游收录
+  corvus: { svg: corvus, mask: around(220, 104, 690, 134), fit: [655, 760, 70, 0.68, 280] }, // 资料库
+  'ursa-minor': { svg: ursaMinor, mask: around(240, 100, 690, 134), fit: [605, 836, 72, 0.72, 200] }, // 关于
 } as const;
 
 export type SkyName = keyof typeof SKIES;
 
 interface Props { name: SkyName; top?: number; class?: string }
 const { name, top = 0, class: extra = '' } = Astro.props;
-const sky: { svg: string; outer?: string; inner?: string; mask?: string } = SKIES[name];
-const style = [`top: ${top}px`, sky.mask ? `-webkit-mask-image: ${sky.mask}; mask-image: ${sky.mask}` : ''].filter(Boolean).join('; ');
+const sky: { svg: string; outer?: string; inner?: string; mask?: string; fit?: readonly [number, number, number, number, number] } = SKIES[name];
+const style = [
+  `top: ${top}px`,
+  sky.mask ? `-webkit-mask-image: ${sky.mask}; mask-image: ${sky.mask}` : '',
+  sky.fit ? `--fit-l: ${sky.fit[0]}px; --fit-r: ${sky.fit[1]}px; --fit-y: ${sky.fit[2]}px; --fit-s: ${sky.fit[3]}; --fit-t: ${sky.fit[4]}px` : '',
+].filter(Boolean).join('; ');
 ---
 
-<div class:list={['sky-band', sky.outer, extra]} style={style} aria-hidden="true">
+<div class:list={['sky-band', sky.outer, sky.fit && 'fit', extra]} style={style} aria-hidden="true">
   {sky.inner ? <div class={sky.inner} set:html={sky.svg} /> : <Fragment set:html={sky.svg} />}
 </div>

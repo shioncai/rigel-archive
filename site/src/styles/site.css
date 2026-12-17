@@ -183,6 +183,14 @@ mark.hit { background: color-mix(in srgb, var(--accent) 26%, transparent); color
 .fade-lx { -webkit-mask-image: linear-gradient(90deg, transparent 24%, #000 34%, #000 56%, transparent 68%); mask-image: linear-gradient(90deg, transparent 24%, #000 34%, #000 56%, transparent 68%); }
 .fade-ly { -webkit-mask-image: linear-gradient(180deg, transparent 56px, #000 104px, #000 226px, transparent 286px); mask-image: linear-gradient(180deg, transparent 56px, #000 104px, #000 226px, transparent 286px); }
 .fade-w { -webkit-mask-image: radial-gradient(460px 340px at 1170px 240px, #000 50%, transparent 100%); mask-image: radial-gradient(460px 340px at 1170px 240px, #000 50%, transparent 100%); }
+/* Narrow screens (Sky.astro): the figure smaller, its top where it was; on a tablet starting --fit-t after the
+   content's left edge (20 px), past the title; on a phone its right edge 16 px from the screen's. */
+@media (max-width: 900px) {
+  .sky-band.fit { left: calc(20px + var(--fit-t) - var(--fit-l)); margin-left: 0; transform-origin: var(--fit-l) var(--fit-y); transform: scale(var(--fit-s)); }
+}
+@media (max-width: 640px) {
+  .sky-band.fit { left: calc(100% - 16px - var(--fit-r)); transform-origin: var(--fit-r) var(--fit-y); }
+}
 
 /* A cover's glow behind a page's top (home, a work, a song, a series). */
 .glow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -212,7 +220,7 @@ tr.now > td, tr.now > th { background: var(--fill); }
 .site-header { position: relative; z-index: 20; }
 .site-header .bar { max-width: 1240px; margin: 0 auto; padding: 18px 32px; display: flex; align-items: center; gap: 12px 24px; }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--ink); }
-.brand-mark { width: 26px; height: 26px; color: var(--accent); flex: none; }
+.brand-mark { width: 30px; height: 30px; color: var(--accent); flex: none; }
 .brand-name { font-family: 'Cormorant Garamond', serif; font-size: 28px; font-weight: 600; letter-spacing: 0.01em; line-height: 1; padding-bottom: 2px; }
 .site-nav { display: flex; flex-wrap: wrap; gap: 2px; }
 .site-nav a { padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; }
@@ -254,7 +262,7 @@ html { overflow-x: clip; }
 .site-footer .inner { position: relative; max-width: 1240px; margin: 0 auto; padding: 36px 32px 40px; display: flex; flex-wrap: wrap; gap: 28px 56px; font-size: 14px; }
 .site-footer .about { flex: 1 1 360px; display: grid; align-content: start; gap: 10px; }
 .site-footer .name { display: flex; align-items: center; gap: 8px; font-family: 'Cormorant Garamond', serif; font-size: 24px; font-weight: 600; }
-.site-footer .name svg { width: 20px; height: 20px; color: var(--accent); }
+.site-footer .name svg { width: 23px; height: 23px; color: var(--accent); }
 .site-footer .about p { margin: 0; color: var(--muted); max-width: 420px; }
 .site-footer nav { display: grid; align-content: start; gap: 8px; color: var(--ink2); }
 .site-footer nav a:hover { color: var(--ink); }
@@ -273,7 +281,7 @@ body.has-player .site-footer { padding-bottom: 96px; }
   .wrap { padding: 0 20px; }
   .site-header .bar { padding: 14px 20px; gap: 8px; }
   .brand-name { font-size: 24px; }
-  .brand-mark { width: 22px; height: 22px; }
+  .brand-mark { width: 26px; height: 26px; }
   .site-nav, .search-box, .site-header .langs, .site-header .theme { display: none; }
   .menu-btn, .search-btn { display: inline-grid; }
   .mobile-menu { display: block; position: absolute; left: 12px; right: 12px; top: 64px; z-index: 40; padding: 10px; border-radius: 18px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); }

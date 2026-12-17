@@ -111,7 +111,7 @@ const meta = (w: Work) => [w.form, w.tracks ? t('{n} 首', { n: w.tracks }) : nu
         {eraChips.map((e) => <a class="fc" href={link({ era: e.id })} aria-current={here.era === e.id ? 'true' : undefined}>{e.name} <span class="n">{e.n}</span></a>)}
         <span class="sep" aria-hidden="true"></span>
         {seriesList.length > 0 && (
-          <details class="menu">
+          <details class="menu" data-series-menu>
             <summary class:list={['fc', 'o']} aria-current={here.series ? 'true' : undefined}>{here.series ? seriesName(here.series) : t('系列')} <Icon name="chevron" size={12} stroke={2.4} /></summary>
             <div class="menu-list">
               <a href={link({ series: null })} aria-current={!here.series ? 'true' : undefined}>{t('全部系列')}</a>
@@ -224,12 +224,50 @@ const meta = (w: Work) => [w.form, w.tracks ? t('{n} 首', { n: w.tracks }) : nu
     .lib-head { padding-top: 20px; }
     .legend { display: none; }
     .grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); margin: 12px -6px 0; }
-    .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; }
     .works-list thead, .works-list td:nth-child(2), .works-list td:nth-child(4), .works-list td:nth-child(5) { display: none; }
   }
 </style>
 
 <script>
+  // 系列: on a phone its row scrolls sideways, which would clip the open menu inside the row, so the menu is
+  // placed on the screen itself, under its button; scrolling, a tap elsewhere or Escape closes it.
+  const seriesMenu = () => document.querySelector<HTMLDetailsElement>('[data-series-menu]');
+  function placeSeries(menu: HTMLDetailsElement) {
+    const list = menu.querySelector<HTMLElement>('.menu-list');
+    if (!list) return;
+    list.removeAttribute('style');
+    const row = menu.closest<HTMLElement>('.chips');
+    if (!menu.open || !row || getComputedStyle(row).overflowX === 'visible') return;
+    const r = menu.querySelector('summary')!.getBoundingClientRect();
+    list.style.position = 'fixed';
+    list.style.top = `${r.bottom + 8}px`;
+    list.style.maxHeight = `${Math.max(160, innerHeight - r.bottom - 24)}px`;
+    list.style.overflowY = 'auto';
+    list.style.left = `${Math.max(12, Math.min(r.left, innerWidth - list.offsetWidth - 12))}px`;
+  }
+  document.addEventListener('toggle', (e) => {
+    if (e.target instanceof HTMLDetailsElement && e.target.matches('[data-series-menu]')) placeSeries(e.target);
+  }, true);
+  const closeSeries = () => {
+    const menu = seriesMenu();
+    if (menu?.open) menu.open = false;
+  };
+  document.addEventListener('pointerdown', (e) => {
+    const menu = seriesMenu();
+    if (menu?.open && !menu.contains(e.target as Node)) closeSeries();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeSeries();
+  });
+  // A placed menu would stay where it is while the page or the row moves under it.
+  document.addEventListener('scroll', (e) => {
+    const menu = seriesMenu();
+    if (!menu?.open || menu.querySelector('.menu-list')?.contains(e.target as Node)) return;
+    if (menu.querySelector<HTMLElement>('.menu-list')?.style.position === 'fixed') closeSeries();
+  }, true);
+  window.addEventListener('resize', closeSeries);
+
   // 继续显示: the older years, all at once; a year in the rail that is still hidden shows them first.
   document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;

@@ -24,8 +24,11 @@ interface Item {
   exp: number | null;
 }
 type Repeat = 'off' | 'all' | 'one';
-/** `length`: the current track's length when known (the home page's 继续收听 shows how far it got). */
-interface Saved { queue: Item[]; index: number; time: number; shuffle: boolean; repeat: Repeat; pref: Kind; volume: number; length: number | null }
+/**
+ * `length`: the current track's length when known (the home page's 继续收听 shows how far it got). `heard`: seconds
+ * of this list listened to, across its tracks (a list goes to 继续收听 when it was really listened to).
+ */
+interface Saved { queue: Item[]; index: number; time: number; shuffle: boolean; repeat: Repeat; pref: Kind; volume: number; length: number | null; heard: number }
 
 /** A version's kind (sources kept from before versions had one: lossless or not). */
 const kindOf = (s: Source): Kind => s.kind ?? (s.lossless === false ? 'lossy' : 'lossless');
@@ -35,7 +38,8 @@ const ORDER: Record<Kind, Kind[]> = { lossless: ['lossless', 'original', 'lossy'
 const KEY = 'rigel.player';
 /**
  * 继续收听 on the home page: the lists played before the one in the player, newest first, each from the track and
- * second it had got to (a list left for another one goes here; a track almost over does not).
+ * second it had got to (a list left for another one goes here once it was listened to for a few seconds; when
+ * its track was almost over, from the next track; a list played to its end does not).
  */
 const RECENT = 'rigel.player.recent';
 interface Recent { queue: Item[]; time: number; length: number | null }
@@ -78,6 +82,10 @@ function setUp(root: HTMLElement) {
   let retried = false;
   let seeking = false;
   let lastSave = 0;
+  /** The loaded source's length and position are known (until then the element still reports the last one's). */
+  let ready = false;
+  /** Where playback was at the last timeupdate, to add up what was heard. */
+  let lastTick = -1;
   /** Tracks that failed in a row: when the whole queue has, stop instead of going round it for ever. */
   let failures = 0;
   /** The connection could not keep up: this visit prefers 省流 (not kept; see «a slow connection» below). */
@@ -88,7 +96,7 @@ function setUp(root: HTMLElement) {
 
   // ------------------------------------------------------------ keeping it
   function restore(): Saved {
-    const fallback: Saved = { queue: [], index: 0, time: 0, shuffle: false, repeat: 'off', pref: 'lossless', volume: 1, length: null };
+    const fallback: Saved = { queue: [], index: 0, time: 0, shuffle: false, repeat: 'off', pref: 'lossless', volume: 1, length: null, heard: 0 };
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<Saved> & { saver?: boolean }) | null;
       if (!raw || !Array.isArray(raw.queue)) return fallback;
@@ -102,21 +110,36 @@ function setUp(root: HTMLElement) {
         pref: raw.pref === 'original' || raw.pref === 'lossy' || raw.pref === 'lossless' ? raw.pref : raw.saver ? 'lossy' : 'lossless',
         volume: typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : 1,
         length: typeof raw.length === 'number' && raw.length > 0 ? raw.length : null,
+        // Kept before there was a count: what the current track had got to.
+        heard: typeof raw.heard === 'number' && raw.heard >= 0 ? raw.heard : Number(raw.time) || 0,
       };
     } catch {
       return fallback;
     }
   }
 
+  /** The current track's position: where it is playing, where it is about to start, or where it was left. */
+  function position(): number {
+    if (loaded !== state.index) return state.time;
+    return ready ? audio.currentTime : pendingTime;
+  }
+  /** The current track's length, once the loaded source has told it. */
+  function trackLength(): number | null {
+    if (loaded === state.index && ready && Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    return state.length;
+  }
+
   function save(now = false) {
     if (!now && Date.now() - lastSave < 4000) return;
     lastSave = Date.now();
     try {
-      if (loaded === state.index && Number.isFinite(audio.duration) && audio.duration > 0) state.length = audio.duration;
-      localStorage.setItem(KEY, JSON.stringify({ ...state, time: loaded === state.index ? audio.currentTime : state.time }));
+      state.length = trackLength();
+      localStorage.setItem(KEY, JSON.stringify({ ...state, time: position() }));
     } catch {
       // private mode or full: the player still works, it is just not kept
     }
+    // The home page's 继续收听 follows (it is drawn from what is kept here).
+    if (now) document.dispatchEvent(new CustomEvent('player:kept'));
   }
 
   // ------------------------------------------------------------ order
@@ -177,6 +200,8 @@ function setUp(root: HTMLElement) {
     loaded = index;
     source = chosen;
     retried = false;
+    ready = false;
+    lastTick = -1;
     pendingTime = opts.time ?? 0;
     audio.src = chosen.src;
     if (opts.play) audio.play().catch(() => render());
@@ -190,6 +215,8 @@ function setUp(root: HTMLElement) {
     const wasPlaying = !audio.paused;
     source = next;
     pendingTime = audio.currentTime;
+    ready = false;
+    lastTick = -1;
     audio.src = next.src;
     if (wasPlaying) audio.play().catch(() => render());
   }
@@ -214,6 +241,7 @@ function setUp(root: HTMLElement) {
     let next = at + 1;
     if (next >= order.length) {
       if (auto && state.repeat === 'off') {
+        state.heard = 0;
         audio.pause();
         audio.currentTime = 0;
         return render();
@@ -244,25 +272,44 @@ function setUp(root: HTMLElement) {
     const playable = items.filter((i) => i.sources && i.sources.length);
     if (!playable.length) return toast(L.nothing);
     const first = Math.max(0, playable.indexOf(items[start]));
-    keepForLater(playable, playable[first]);
+    const replaced = keepForLater(playable, playable[first]);
     state.queue = playable;
     state.index = first;
+    // A list resumed from where it was left counts as heard up to there; the same list from another track goes on counting.
+    if (replaced) state.heard = time;
     reorder(state.shuffle);
     load(first, { play: true, time });
   }
 
-  /** The list playing goes to 继续收听 when another one takes its place (not when the new one has its track). */
-  function keepForLater(next: Item[], start: Item | undefined) {
+  /**
+   * The list playing goes to 继续收听 when another one takes its place, once it was listened to for a few seconds: from
+   * the second its track got to, or from the next track when that one was almost over. The same list again (another
+   * track on the same page: the new one has this track and most of the others) does not replace it. Says whether the
+   * new list replaces it.
+   */
+  function keepForLater(next: Item[], start: Item | undefined): boolean {
     const was = current();
-    const here = loaded === state.index;
-    const at = here ? audio.currentTime : state.time;
-    const length = here && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : state.length;
+    const key = (i: Item) => i.file ?? i.title;
+    const ids = new Set(next.map(key));
+    const shared = state.queue.filter((i) => ids.has(key(i))).length;
+    const replaced = !was || !ids.has(key(was)) || shared * 2 < state.queue.length;
     let list = readRecent().filter((r) => !start?.file || r.queue[0].file !== start.file);
-    const moved = was && !next.some((i) => (i.file ?? i.title) === (was.file ?? was.title));
-    if (moved && at > 5 && !(length && at > length - 8)) {
-      list = [{ queue: state.queue.slice(state.index, state.index + 50), time: at, length }, ...list.filter((r) => r.queue[0].file !== was!.file)];
+    if (was && replaced && state.heard > 5) {
+      const at = position();
+      const length = trackLength();
+      let from = state.index;
+      let time = at >= 5 ? at : 0;
+      let len = length;
+      if (length && at > length - 8) {
+        from += 1;
+        time = 0;
+        len = null;
+      }
+      const rest = state.queue.slice(from, from + 50);
+      if (rest.length) list = [{ queue: rest, time, length: len }, ...list.filter((r) => r.queue[0].file !== rest[0].file)];
     }
     writeRecent(list);
+    return replaced;
   }
 
   // ------------------------------------------------------------ showing it
@@ -386,6 +433,7 @@ function setUp(root: HTMLElement) {
   audio.addEventListener('loadedmetadata', () => {
     if (pendingTime > 0 && pendingTime < audio.duration - 1) audio.currentTime = pendingTime;
     pendingTime = 0;
+    ready = true;
     $('.pl-dur').textContent = clock(audio.duration);
   });
   audio.addEventListener('timeupdate', () => {
@@ -393,6 +441,10 @@ function setUp(root: HTMLElement) {
     $('.pl-cur').textContent = clock(audio.currentTime);
     if (!seeking && audio.duration) seek.value = String(Math.round((audio.currentTime / audio.duration) * 1000));
     state.time = audio.currentTime;
+    // What was heard: playback moving on in small steps (a seek jumps).
+    const step = audio.currentTime - lastTick;
+    if (ready && !audio.paused && lastTick >= 0 && step > 0 && step < 1.5) state.heard += step;
+    lastTick = audio.currentTime;
     save();
     if ('mediaSession' in navigator && audio.duration && Number.isFinite(audio.duration)) {
       try {
@@ -430,6 +482,8 @@ function setUp(root: HTMLElement) {
         if (chosen) {
           source = chosen;
           pendingTime = at;
+          ready = false;
+          lastTick = -1;
           audio.src = chosen.src;
           audio.play().catch(() => render());
           return;
@@ -640,6 +694,7 @@ function setUp(root: HTMLElement) {
     state.queue = [];
     state.index = 0;
     state.time = 0;
+    state.heard = 0;
     loaded = -1;
     source = null;
     queueBox.hidden = true;
@@ -748,6 +803,8 @@ function setUp(root: HTMLElement) {
   // The public site swaps pages in place: mark the playing track on each new page.
   document.addEventListener('astro:page-load', highlight);
   window.addEventListener('pagehide', () => save(true));
+  // Moving to another page: keep where it is now, so the next page (the home page's 继续收听) reads it.
+  document.addEventListener('astro:before-swap', () => save(true));
 
   // What this browser was playing last time, ready to go on where it stopped.
   audio.volume = state.volume;

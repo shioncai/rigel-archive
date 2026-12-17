@@ -373,10 +373,8 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
     }));
     box.hidden = entries.length === 0;
   }
-  // Another list picked here becomes the one playing: draw them again once the player has kept it.
-  document.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('[data-resume]:not([data-resume="0"])')) setTimeout(drawResumes, 300);
-  });
+  // The player kept something (another list started, a pause, a track changed): draw them again.
+  document.addEventListener('player:kept', drawResumes);
   document.addEventListener('astro:page-load', setUp);
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-post-show]');
