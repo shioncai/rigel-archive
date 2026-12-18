@@ -82,13 +82,18 @@ export async function editionCovers(
          AND f.dup_of IS NULL AND m.cover IS NOT NULL ${carried}
        GROUP BY f.edition_id, m.cover ORDER BY n DESC`,
     ).bind(ids),
+    // Which editions have audio is worked out once (with_audio). Asked again for every picture, it walked the
+    // edition's files each time: 657,000 rows read for the whole catalogue, on every page not in the cache, not 20,000.
     database.prepare(
-      `SELECT f.edition_id, f.id, f.name, f.download_name, f.sha256, f.blob_key, f.folder_id, f.format, f.size, f.ext,
-              EXISTS (SELECT 1 FROM files a WHERE a.edition_id = f.edition_id AND a.kind = 'audio' AND a.sealed_in IS NULL AND a.state != 'ignored') AS audio
+      `WITH with_audio AS MATERIALIZED (
+         SELECT DISTINCT a.edition_id FROM files a
+         WHERE a.edition_id IN (SELECT value FROM json_each(?1)) AND a.kind = 'audio' AND a.sealed_in IS NULL AND a.state != 'ignored')
+       SELECT f.edition_id, f.id, f.name, f.download_name, f.sha256, f.blob_key, f.folder_id, f.format, f.size, f.ext,
+              f.edition_id IN (SELECT edition_id FROM with_audio) AS audio
        FROM files f JOIN editions e ON e.id = f.edition_id
-       WHERE f.edition_id IN (SELECT value FROM json_each(?)) AND f.kind = 'image' AND f.sealed_in IS NULL AND f.state != 'ignored' ${open}
+       WHERE f.edition_id IN (SELECT value FROM json_each(?1)) AND f.kind = 'image' AND f.sealed_in IS NULL AND f.state != 'ignored' ${open}
          AND (NOT EXISTS (SELECT 1 FROM edition_tracks et WHERE et.edition_id = f.edition_id)
-              OR NOT EXISTS (SELECT 1 FROM files a WHERE a.edition_id = f.edition_id AND a.kind = 'audio' AND a.sealed_in IS NULL AND a.state != 'ignored'))
+              OR f.edition_id NOT IN (SELECT edition_id FROM with_audio))
        ORDER BY f.edition_id, coalesce(f.download_name, f.name)`,
     ).bind(ids),
     database.prepare('SELECT edition_id, track_id, cover FROM edition_tracks WHERE edition_id IN (SELECT value FROM json_each(?)) ORDER BY edition_id, disc, position').bind(ids),
