@@ -84,7 +84,7 @@ export interface TimelineItem extends TimelineEntry {
   auto: TimelineEntry | null;
   /** The organizers' row: an entry of their own, or their change to an automatic one. */
   row: EntryRow | null;
-  /** The works that name an event (its 「首发活动」). */
+  /** The works that name an event (its 「首发活动」), themselves or by one of their editions. */
   works: Work[];
 }
 
@@ -115,24 +115,30 @@ export async function timelineItems(database: D1Database, ctx: Context, works: W
       works: [w],
     });
   }
-  // An event the works name: where they were first sold, on the day the first of them came out.
-  const events = new Map<string, Work[]>();
-  for (const w of works) if (w.event && w.date) events.set(w.event, [...(events.get(w.event) ?? []), w]);
+  // An event the works name: where they, or a later press of them, were first sold, on the day the first of these came out.
+  const events = new Map<string, { date: string; work: Work; reissue: string | null }[]>();
+  const sold = (name: string, at: { date: string; work: Work; reissue: string | null }) => events.set(name, [...(events.get(name) ?? []), at]);
+  for (const w of works) {
+    if (w.event && w.date) sold(w.event, { date: w.date, work: w, reissue: null });
+    for (const r of w.reissues) sold(r.event, { date: r.date, work: w, reissue: r.name });
+  }
   for (const [name, list] of events) {
-    const sorted = [...list].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+    const sorted = list.sort((a, b) => a.date.localeCompare(b.date));
+    const names = (some: typeof sorted) => some.map((x) => [x.work.title, x.reissue].filter(Boolean).join(' ')).join(t('、'));
+    const [first, again] = [sorted.filter((x) => !x.reissue), sorted.filter((x) => x.reissue)];
     auto.push({
       entry: {
         key: `event:${name}`,
-        date: sorted[0].date!,
+        date: sorted[0].date,
         kind: 'event',
         title: name,
-        detail: t('首发：{works}', { works: sorted.map((w) => w.title).join(t('、')) }),
+        detail: [first.length ? t('首发：{works}', { works: names(first) }) : null, again.length ? t('再版：{works}', { works: names(again) }) : null].filter(Boolean).join(' · '),
         href: null,
         external: false,
         featured: false,
         work: null,
       },
-      works: sorted,
+      works: [...new Set(sorted.map((x) => x.work))],
     });
   }
 

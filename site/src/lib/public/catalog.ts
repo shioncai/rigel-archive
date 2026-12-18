@@ -18,6 +18,7 @@ import { effectiveTags, parseTags } from '../tagging/model';
 import { parseCover } from '../tags';
 import { loadTypes } from '../types';
 import { pagesFor } from './paths';
+import { reissuesOf, type Reissue } from './reissues';
 import { OPEN_FILE, PREVIEW_EDGE, PUBLIC_EDITION, PUBLIC_RELEASE } from './rules';
 import { RELATION_LABELS, RELATION_ORDER } from '../song-relations';
 import type { SongLinkKind } from '../songs';
@@ -98,6 +99,8 @@ export interface Work {
   seconds: number | null;
   /** Where it was first sold (an M3), as the catalogue gives it. */
   event: string | null;
+  /** Its editions first sold elsewhere (a second press at a later M3): the 年表's 再版. One per event and name. */
+  reissues: Reissue[];
 }
 
 /** «其他» in the series column means none (the seed catalogue's placeholder). */
@@ -168,6 +171,7 @@ export async function publicWorks(database: D1Database, ctx: Context): Promise<W
       mainEdition: main?.id ?? null,
       seconds: ms ? ms / 1000 : null,
       event: r.event?.trim() || null,
+      reissues: reissuesOf(r.event, mine, (e) => types.label(e.slot, t)),
     };
   });
   return works.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || (a.catalog ?? '~').localeCompare(b.catalog ?? '~') || a.title.localeCompare(b.title));

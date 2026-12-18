@@ -12,12 +12,14 @@ import { parseFormat, type EditionRow, type FileRow, type ReleaseRow } from './d
 import { comparison, defaultEdition, loadEditions, parseIds, trackTitle } from './editions';
 import { embeddedFor, readNow } from './embedded';
 import { formatBytes } from './format';
-import type { T } from './i18n';
+import type { SiteLang, T } from './i18n';
 import { loadForms } from './forms';
+import { readLinks, sameUrl, type ReleaseLink } from './links';
 import { Places } from './locations';
 import { imageSrc, pictureSrc, videoSources, type MediaUrls, type Source } from './media';
 import { openVersions, playVersions } from './playback';
 import { derivedFor } from './processing';
+import { siteLangOf } from './public/paths';
 import { accessOf, isListed, isOpen, isPublicEdition, PREVIEW_EDGE, type Access } from './public/rules';
 import { isLyricsOf } from './sidecar';
 import { clipsFor } from './clips';
@@ -83,16 +85,16 @@ export interface AttachedFolder {
   folders: AttachedFolder[];
   files: AttachedFile[];
 }
+/** An edition's public note; `original`: there is none in the page's language, so the Chinese is shown, marked. */
+export interface EditionNote { text: string; original: boolean }
 export interface ChosenView {
   id: string;
   name: string; // «CD 抓轨 · 初版»
   status: EditionRow['status'];
   albumTitle: string;
-  subline: string; // catalog · date · tracks · length · formats
+  subline: string; // catalog · date · where it was first sold (a second press) · tracks · length · formats
   credits: [string, string][];
-  description: string | null; // the release's, on its default edition
-  descriptionOriginal: boolean; // no translation in the page's language: the original is shown (marked 「原文」)
-  note: string | null; // the edition's own note (本站备注)
+  note: EditionNote | null; // 本站备注
   covers: { src: string; n: number }[];
   /** An edition that is only videos (a PV: no track list, no audio, no pictures): they take the cover's place. */
   videos: Video[];
@@ -118,12 +120,17 @@ export interface ReleaseView {
   subline: string; // subtitle · years · editions
   /** The title's translation shown under it (the page's language first), when there is one. */
   subtitle: string | null;
+  /** The work's 介绍, the same whichever edition is chosen. */
+  description: string | null;
+  descriptionOriginal: boolean; // no translation in the page's language: the Japanese original is shown (marked 「原文」)
   /** The release's own pages elsewhere (its 链接): the circle's special page, shops, streaming. */
   pages: { label: string; href: string }[];
   editions: NavEdition[];
   chosen: ChosenView | null;
   compare: Awaited<ReturnType<typeof comparison>> | null;
   compareNames: Map<string, string>;
+  /** The shown editions' public notes (版本对照「各版本说明」). */
+  notes: Map<string, EditionNote>;
   /** Files of the chosen edition left out because their rights are not set yet (the preview says so). */
   unsettled: number;
   /** When the page's addresses for sound, video and text run out (unix seconds); null: they do not. */
@@ -148,21 +155,14 @@ export function audioQuality(format: string | null): number {
   return (fmt.lossless ? 1e6 : 0) + (fmt.bits ?? 0) * 1e3 + (fmt.rate ?? 0) / 1e3 + (fmt.kbps ?? 0) / 1e3;
 }
 
-/** A release's 链接 («name URL» lines in the admin, kept as JSON) as the page shows them: known names get their label. */
-function releasePages(raw: string, t: T): { label: string; href: string }[] {
-  const labels: Record<string, string> = {
+/** The release's 链接 as the page shows them: known platforms by their own name, then the label in the page's language. */
+export function linkButtons(links: ReleaseLink[], t: T, lang: SiteLang): { label: string; href: string }[] {
+  const names: Record<string, string> = {
     official: t('官方特设页'), bandcamp: 'Bandcamp', booth: 'BOOTH', dlsite: 'DLsite', melonbooks: 'メロンブックス',
     alicebooks: 'アリスブックス', diverse: 'Diverse Direct', youtube: 'YouTube', soundcloud: 'SoundCloud', spotify: 'Spotify', apple: 'Apple Music',
   };
-  let links: Record<string, unknown> = {};
-  try {
-    links = JSON.parse(raw || '{}') as Record<string, unknown>;
-  } catch {
-    // no links
-  }
-  return Object.entries(links)
-    .filter((e): e is [string, string] => typeof e[1] === 'string' && /^https?:\/\//.test(e[1]))
-    .map(([key, href]) => ({ label: labels[key] ?? key, href }));
+  const at = { zh: 0, ja: 1, en: 2 }[lang];
+  return links.map((l) => ({ label: [names[l.name] ?? l.name, l.label?.[at] || l.label?.[0]].filter(Boolean).join(' · '), href: l.url }));
 }
 
 /** Which translation of a release's title a reader sees first under the original. */
@@ -207,9 +207,12 @@ export async function loadReleaseView(
       .bind(release.id)
       .all<F>(),
     database
-      .prepare("SELECT field, lang, value FROM translations WHERE entity = 'release' AND entity_id = ? AND status = 'approved'")
+      .prepare(
+        `SELECT entity, entity_id, field, lang, value FROM translations
+         WHERE status = 'approved' AND ((entity = 'release' AND entity_id = ?1) OR (entity = 'edition' AND entity_id IN (SELECT id FROM editions WHERE release_id = ?1)))`,
+      )
       .bind(release.id)
-      .all<{ field: string; lang: string; value: string }>(),
+      .all<{ entity: string; entity_id: string; field: string; lang: string; value: string }>(),
     chosen
       ? database
         .prepare(
@@ -247,10 +250,16 @@ export async function loadReleaseView(
     clipsFor(database, files.filter((f) => f.kind === 'audio' && access(f).play === 'clip').map((f) => f.sha256)),
   ]);
   const derivedOf = (f: F) => (f.sha256 ? derived.get(f.sha256) : undefined);
-  const tx = (field: string, code: string) => titles.results.find((x) => x.field === field && x.lang === code)?.value;
+  const tx = (field: string, code: string) => titles.results.find((x) => x.entity === 'release' && x.field === field && x.lang === code)?.value;
   const subtitles = (SUBTITLE_ORDER[opts.lang] ?? SUBTITLE_ORDER.zh).map((code) => tx('title', code)).filter((v): v is string => !!v && v !== release.title);
   const translated = tx('description', opts.lang);
-  const description = translated ?? release.description;
+  /** An edition's public note in the page's language, else the Chinese it was written in (marked so on other pages). */
+  const noteOf = (e: EditionRow): EditionNote | null => {
+    const own = titles.results.find((x) => x.entity === 'edition' && x.entity_id === e.id && x.field === 'note' && x.lang === opts.lang)?.value;
+    const text = own ?? (e.note?.trim() || null);
+    return text ? { text, original: !own && opts.lang !== 'zh' } : null;
+  };
+  const pageLinks = readLinks(release.links);
   const editionName = (e: EditionRow) => types.editionLabel(e, t);
   // The pictures the tracks carry, by their 640 px previews (one address serves the big cover, the
   // navigation and the rows alike).
@@ -361,12 +370,15 @@ export async function loadReleaseView(
     release,
     formLabel: forms.label(release.form, t),
     subtitle: subtitles[0] ?? null,
+    description: translated ?? release.description ?? null,
+    descriptionOriginal: !translated && opts.lang !== 'ja',
     subline: [subtitles[0], years.length ? (years.length > 1 ? `${years[0]}–${years.at(-1)}` : years[0]) : release.release_date, shown.length ? t('{n} 个版本', { n: shown.length }) : null].filter(Boolean).join(' · '),
-    pages: releasePages(release.links, t),
+    pages: linkButtons(pageLinks, t, siteLangOf(opts.lang)),
     editions: shown.map((e) => ({ id: e.id, name: editionName(e), sub: navSub(e), cover: coversOf(e)[0]?.src ?? null, video: leadVideos(e.id).length > 0, tracks: trackCounts.get(e.id) ?? 0 })),
     chosen: null,
     compare: compareView ? await publicComparison(release.id, new Set(shown.map((e) => e.id))) : null,
     compareNames: new Map(shown.map((e) => [e.id, editionName(e)])),
+    notes: new Map(shown.flatMap((e) => { const n = noteOf(e); return n ? [[e.id, n] as const] : []; })),
     unsettled,
     expires: urls.expires ?? null,
   };
@@ -525,12 +537,11 @@ export async function loadReleaseView(
     status: chosen.status,
     albumTitle: common('album') ?? chosen.album_title ?? release.title,
     subline: [chosen.catalog_no ?? release.catalog_no, chosen.release_date ?? release.release_date,
+      chosen.event ? t('{event} 发行', { event: chosen.event }) : null,
       withTracks ? t('{n} 首', { n: raws.length }) : lead.length > 1 ? t('{n} 个视频', { n: lead.length }) : null,
       total ? clock(total) : null, specs.join(' / ') || null].filter(Boolean).join(' · '),
     credits,
-    description: description && chosen.is_default ? description : null,
-    descriptionOriginal: !translated && opts.lang !== 'ja',
-    note: chosen.note || null,
+    note: noteOf(chosen),
     covers,
     videos: lead,
     differentCovers: new Set(raws.map((l) => l.cover).filter(Boolean)).size > 1,
@@ -561,7 +572,8 @@ export async function loadReleaseView(
     downloadable: mine.some((f) => access(f).download),
     download: mine.some((f) => access(f).download) ? links.editionDownload(chosen.id) : null,
     musicbrainz: ids.musicbrainz_release ? `https://musicbrainz.org/release/${ids.musicbrainz_release}` : null,
-    bandcamp: ids.bandcamp ?? null,
+    // Not a second button for a page the release's own links already have.
+    bandcamp: ids.bandcamp && !pageLinks.some((l) => sameUrl(l.url, ids.bandcamp!)) ? ids.bandcamp : null,
   };
   return view;
 }

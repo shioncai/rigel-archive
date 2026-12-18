@@ -2,7 +2,8 @@
 // The album page (作品页) of a release, drawn from lib/release-view.ts (设计文档「公开站方案 · 页面与网址」): at the
 // top the cover with the work's other editions stacked behind it, the title, and the buttons — play, shuffle, copy
 // the link, choose an edition (each has its own address, ?edition=), 对照全部版本; under it the chosen edition's
-// tracks (another recording of a song is a chip to its page), and beside them its notes, credits, attachments (as
+// tracks (another recording of a song is a chip to its page), and beside them the work's 介绍 (above the tracks where
+// there is one column; its first lines, 展开全文 for the rest), the edition's notes, credits, attachments (as
 // closed folders, components/site/AttachedFiles.astro; pictures, text and videos open over the page, scripts/
 // lightbox.ts) and links. An edition of videos only (a PV) shows them in the cover's place. The public page adds
 // the other works of its year.
@@ -154,7 +155,16 @@ const pad = (n: number) => String(n).padStart(2, '0');
     )}
 
     {chosen && (
-      <div class="rv-cols">
+      <div class:list={['rv-cols', { intro: view.description }]}>
+        {view.description && (
+          <section class="rv-intro" data-intro>
+            <h2 class="kick">{t('介绍')}{view.descriptionOriginal && <span class="tag">{t('原文')}</span>}</h2>
+            <div class="rv-intro-text">
+              <p class="prose" id="rv-intro" lang={view.descriptionOriginal ? 'ja' : undefined}>{view.description}</p>
+              <button type="button" data-intro-more aria-expanded="false" aria-controls="rv-intro" data-more={t('展开全文')} data-less={t('收起全文')} hidden>{t('展开全文')}</button>
+            </div>
+          </section>
+        )}
         <section class="rv-tracks" aria-label={t('曲目')}>
           {chosen.videos.length > 1 && (
             <div class="lead-list">
@@ -224,11 +234,10 @@ const pad = (n: number) => String(n).padStart(2, '0');
             <h2 class="kick">{chosen.name}</h2>
             <p class="ed-line">{[chosen.albumTitle !== release.title ? chosen.albumTitle : null, chosen.subline].filter(Boolean).join(' · ')}{chosen.status === 'partial' && <> · <span class="muted">{t('部分缺档')}</span></>}</p>
           </section>
-          {(chosen.description || chosen.note) && (
+          {chosen.note && (
             <section>
-              <h2 class="kick">{t('本站备注')}</h2>
-              {chosen.description && <p class="prose">{chosen.descriptionOriginal && <span class="tag">{t('原文')}</span>} {chosen.description}</p>}
-              {chosen.note && <p class="prose">{chosen.note}</p>}
+              <h2 class="kick">{t('本站备注')}{chosen.note.original && <span class="tag">{t('中文')}</span>}</h2>
+              <p class="prose" lang={chosen.note.original ? 'zh-CN' : undefined}>{chosen.note.text}</p>
             </section>
           )}
           {chosen.credits.length > 0 && (
@@ -308,8 +317,28 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .rv-check { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
   .rv-main { padding-top: 8px; }
-  .rv-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px; }
-  .rv-tracks { flex: 999 1 680px; min-width: 0; }
+  /* One column: the work's 介绍, the tracks, then the rest. From 1092 px (the tracks' 680, 48 between, 300) the tracks
+     stand on the left, over both rows, and the 介绍 heads the column on the right. */
+  .rv-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px 48px; align-items: start; }
+  .rv-tracks { min-width: 0; }
+  @media (min-width: 1092px) {
+    .rv-cols { grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: 'tracks side'; }
+    .rv-cols.intro { grid-template-areas: 'tracks intro' 'tracks side'; grid-template-rows: auto 1fr; row-gap: 32px; }
+    .rv-intro { grid-area: intro; }
+    .rv-tracks { grid-area: tracks; }
+    .rv-side { grid-area: side; }
+  }
+  /* The first lines only, the button over the end of the last one: showing or hiding it moves nothing. */
+  .rv-intro { min-width: 0; max-width: 720px; }
+  .rv-intro-text { position: relative; }
+  .rv-intro-text .prose { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; line-clamp: 8; overflow: hidden; }
+  .rv-intro-text button { position: absolute; right: 0; bottom: 0; height: 1.75em; padding: 0 0 0 48px; border: 0; background: linear-gradient(90deg, transparent, var(--bg) 40px); color: var(--accent); font: inherit; font-size: 14px; font-weight: 700; line-height: 1.75; white-space: nowrap; cursor: pointer; }
+  .rv-intro-text button::after { content: ''; position: absolute; inset: -10px 0 -10px 24px; } /* easier to tap */
+  .rv-intro.open .prose { display: block; overflow: visible; }
+  .rv-intro.open button { position: relative; display: block; margin-top: 8px; padding: 0; background: none; }
+  .rv-intro.open button::after { left: 0; right: -24px; }
+  @media (max-width: 1091px) { .rv-intro-text .prose { -webkit-line-clamp: 5; line-clamp: 5; } }
+  @media (scripting: none) { .rv-intro-text .prose { display: block; overflow: visible; } }
   .tracks { min-width: 520px; }
   .tracks th.n, .tracks td.n { width: 7%; padding-left: 16px; }
   .tracks .oth { width: 19%; }
@@ -323,8 +352,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
   .chip.quiet { background: none; color: var(--muted); font-weight: 600; opacity: 0; }
   .tracks tr:hover .chip.quiet { opacity: 1; }
   .note { margin: 14px 0 0; font-size: 14px; }
-  .rv-side { flex: 1 1 300px; min-width: 0; display: grid; gap: 32px; }
-  .rv-side h2.kick, .rv-files h2.kick { margin: 0 0 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.16em; }
+  .rv-side { min-width: 0; display: grid; gap: 32px; }
+  .rv-side h2.kick, .rv-files h2.kick, .rv-intro h2.kick { margin: 0 0 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.16em; }
+  .release h2.kick .tag { margin: -4px 0 -4px 10px; letter-spacing: 0; font-family: var(--sans); vertical-align: middle; }
   .ed-line { margin: 0; font-size: 14px; color: var(--ink2); }
   .prose { margin: 0 0 10px; font-size: 14px; color: var(--ink2); line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
   .credits { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
@@ -444,10 +474,33 @@ const pad = (n: number) => String(n).padStart(2, '0');
   addEventListener('resize', () => closeMenus());
   document.addEventListener('astro:before-preparation', () => closeMenus());
 
+  // The work's 介绍 shows its first lines (CSS): the button that opens the rest is there only when there is a rest, at
+  // this width.
+  const fitIntro = () => {
+    for (const intro of Array.from(document.querySelectorAll<HTMLElement>('[data-intro]:not(.open)'))) {
+      const [text, more] = [intro.querySelector<HTMLElement>('.prose'), intro.querySelector<HTMLElement>('[data-intro-more]')];
+      if (text && more) more.hidden = text.scrollHeight <= text.clientHeight + 2;
+    }
+  };
+  fitIntro();
+  document.addEventListener('astro:page-load', fitIntro);
+  document.fonts?.ready.then(fitIntro);
+  addEventListener('resize', fitIntro);
+
   // Once per visit (pages may be swapped in place by the public site's router), so everything listens on
   // the document. Tracks are played by components/Player.astro.
   document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
+    const more = target.closest<HTMLButtonElement>('[data-intro-more]');
+    if (more) {
+      const intro = more.closest<HTMLElement>('[data-intro]')!;
+      const open = intro.classList.toggle('open');
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = (open ? more.dataset.less : more.dataset.more) ?? '';
+      // Folded again from its end: back to where it starts, not left somewhere down the page.
+      if (!open && intro.getBoundingClientRect().top < 0) intro.scrollIntoView({ block: 'start' });
+      return;
+    }
     // The covers of an edition whose tracks carry different ones.
     const thumb = target.closest<HTMLButtonElement>('[data-cover]');
     if (thumb) {

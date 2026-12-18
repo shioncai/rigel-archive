@@ -57,7 +57,7 @@ const onlyIn = (cells: (unknown | null)[]) => {
 // A cell's mark when its audio is not the same as the first edition's that has the track.
 const differs = new Set(['remix', 'part', 'other']);
 const marks = [...new Set(compare.rows.flatMap((r) => r.cells.filter((c) => c && differs.has(c.relation)).map((c) => c!.relation)))];
-const notes = compare.editions.map((e) => ({ name: name(e.id), note: e.note }));
+const notes = compare.editions.map((e) => ({ name: name(e.id), note: view.notes.get(e.id) ?? null }));
 const era = eras.find((x) => x.id === release.era_id);
 const playable = main?.chosen?.lines.some((l) => l.sources) ?? false;
 ---
@@ -141,7 +141,7 @@ const playable = main?.chosen?.lines.some((l) => l.sources) ?? false;
       <h2 class="sec-title small">{t('各版本说明')}</h2>
       <div class="notes">
         {notes.map((n) => (
-          <div class="note-row"><span class="nm">{n.name}</span>{n.note ? <span class="tx">{n.note}</span> : <span class="tx muted">{t('暂无说明')}</span>}</div>
+          <div class="note-row"><span class="nm">{n.name}</span>{n.note ? <span class="tx" lang={n.note.original ? 'zh-CN' : undefined}>{n.note.original && <><span class="tag">{t('中文')}</span> </>}{n.note.text}</span> : <span class="tx muted">{t('暂无说明')}</span>}</div>
         ))}
       </div>
     </section>

@@ -312,6 +312,21 @@ export function initEditor(data: EditorData) {
    * Tags that matter to MusicBrainz and players more than to a reader (ids, sort names, release type, script …):
    * 版本信息 folds them under 「更多标签」.
    */
+  /** Where visitors see a tag (lib/release-view.ts, lib/track-info.ts, lib/public/catalog.ts); the others only go into files. */
+  const SHOWN_AT: Record<string, string> = {
+    title: t('作品页曲目表、乐曲页、正在播放'),
+    artist: t('曲名下面一行、正在播放；没有专辑艺术家时，也是作品页「制作」的「艺术家」'),
+    albumartist: t('作品页「制作」的「艺术家」'),
+    composer: t('曲名下面一行、作品页「制作」的「作曲」、正在播放'),
+    lyricist: t('作品页「制作」的「作词」、正在播放'),
+    arranger: t('作品页「制作」的「编曲」、正在播放'),
+    label: t('作品页「制作」的「厂牌」'),
+    album: t('和作品标题不同时，写在作品页右侧版本名的下面'),
+    date: t('乐曲页录音列表的「发表」'),
+    lyrics: t('正在播放的歌词（旁边有同名 .lrc 文件时用那个文件）'),
+  };
+  const shownMark = (name: string) => (SHOWN_AT[name] ? ` <span class="where-mark" title="${esc(t('公开：{place}', { place: SHOWN_AT[name] }))}">${esc(t('公开'))}</span>` : '');
+
   const ADVANCED = /^(musicbrainz_|acoustid_)|sort$|^(releasetype|releasestatus|releasecountry|script|media|isrc|barcode|asin|originalyear|language)$/;
   let moreOpen = false;
 
@@ -335,7 +350,7 @@ export function initEditor(data: EditorData) {
       const prop = props.length && props.every((v) => same(v, props[0])) ? props[0] : null;
       const propHtml = prop ? `<div class="prop"><span class="was">${esc(value || (keep ? t('各曲目不同') : t('（空）')))}</span> → <span class="will">${esc(join(prop))}</span>
           <button type="button" data-accept="${esc(name)}" title="${esc(t('采用'))}">✓</button><button type="button" data-reject="${esc(name)}" title="${esc(t('不采用'))}">✕</button></div>` : '';
-      return `<label for="al-${esc(name)}">${esc(label(name))}</label>
+      return `<label for="al-${esc(name)}">${esc(label(name))}${shownMark(name)}</label>
         <div class="tf-wrap">
         ${propHtml}
         <div class="tf ${st} ${keep ? 'keep' : ''} ${prop ? 'has-prop' : ''}" title="${esc(name)}">
@@ -669,7 +684,7 @@ export function initEditor(data: EditorData) {
       const prop = proposal(row, name);
       const online = compare ? `<td class="online">${prop ? `<span class="will">${esc(join(prop))}</span> <button type="button" data-take="${esc(name)}" title="${esc(t('采用'))}">✓</button><button type="button" data-skip="${esc(name)}" title="${esc(t('不采用'))}">✕</button>` : ''}</td>` : '';
       return `<tr class="${st}">
-        <th>${esc(label(name))} <small class="muted">${esc(name)}</small></th>
+        <th>${esc(label(name))} <small class="muted">${esc(name)}</small>${shownMark(name)}</th>
         <td class="orig">${o[name]?.length ? esc(join(o[name])) : '<span class="muted">—</span>'}</td>
         <td class="new">${LYRICS.has(name)
           // Lyrics are many lines (正在播放 shows them; LRC times work too): one value, edited as a block.

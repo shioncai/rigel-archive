@@ -9,6 +9,7 @@
 //   站点信息  the circle's accounts, the contact address, the about page's paragraphs and its 更新记录
 // Saved through lib/site-content.ts and lib/site-settings.ts: every save is in 修改记录 and can be undone.
 import Admin from '../../layouts/Admin.astro';
+import Where from '../../components/Where.astro';
 import { batchSince } from '../../lib/changes';
 import { db } from '../../lib/db';
 import { withParams } from '../../lib/format';
@@ -108,6 +109,14 @@ const featuredNext = (e: TimelineItem) => {
   const next = !e.featured;
   if (e.auto) return next === e.auto.featured ? '' : next ? '1' : '0';
   return next ? '1' : '0';
+};
+/** Where an automatic 活动 comes from: the works' own 首发活动, or that of an edition (a second press). */
+const eventSources = (e: TimelineItem) => {
+  const name = e.key.slice('event:'.length);
+  return e.works.flatMap((w) => [
+    ...(w.event === name ? [{ href: `/admin/releases/${w.id}#info`, label: w.title }] : []),
+    ...w.reissues.filter((r) => r.event === name).map((r) => ({ href: `/admin/editions/${r.edition}#about`, label: `${w.title} ${r.name}` })),
+  ]);
 };
 const tlText = (e: TimelineItem, field: string, l: string) => (e.row ? tx(texts.get('timeline'), e.row.id, field, l) : '');
 
@@ -243,7 +252,7 @@ const eraText = (id: string, map: Texts, field: string, l: string) => map.get(`$
       <span class="grow"></span>
       <button type="button" class="primary" data-open="entry-new">{t('＋ 新建条目')}</button>
     </div>
-    <p class="muted small tl-note">{t('「发行」和「活动」按作品自动生成：活动名称来自作品的「首发活动」。可以直接在这里改写、标为重点或隐藏，也可以新建活动、名义更替等条目。')}</p>
+    <p class="muted small tl-note">{t('「发行」和「活动」按作品自动生成：活动名称来自作品和版本的「首发活动」。可以直接在这里改写、标为重点或隐藏，也可以新建活动、名义更替等条目。这里的内容都显示在公开站的年表上。')}</p>
 
     <div class="rows tl-new" id="entry-new" hidden>
       <form method="post" class="row-body">
@@ -310,8 +319,8 @@ const eraText = (id: string, map: Texts, field: string, l: string) => map.get(`$
                     {e.hidden && <input type="hidden" name="hidden" value="1" />}
                     {e.auto && e.kind === 'event' && (
                       <p class="muted small">
-                        {t('这个活动来自这些作品的「首发活动」：')}
-                        {e.works.map((w, i) => <>{i > 0 && t('、')}<a href={`/admin/releases/${w.id}#info`}>{w.title}</a></>)}
+                        {t('这个活动来自这些作品或版本的「首发活动」：')}
+                        {eventSources(e).map((x, i) => <>{i > 0 && t('、')}<a href={x.href}>{x.label}</a></>)}
                       </p>
                     )}
                     {e.auto && e.kind === 'release' && e.work && <p class="muted small"><a href={`/admin/releases/${e.work.id}#info`}>{t('到作品页修改作品本身 ›')}</a></p>}
@@ -417,7 +426,7 @@ const eraText = (id: string, map: Texts, field: string, l: string) => map.get(`$
 
   <!-- ============================== 名义 -->
   <section data-tab-panel="eras" hidden>
-    <p class="muted small">{t('名义按这里的顺序（从早到晚）显示在公开站。介绍没有对应语言时显示日文。')}</p>
+    <p class="muted small">{t('全部公开，按这里的顺序（从早到晚）显示在首页的名义一栏、作品库的「名义」筛选和名义页；介绍显示在名义页和首页，没有对应语言时显示日文。')}</p>
     <div class="rows">
       {eras.map((e, i) => (
         <div class="row" id={`era-${e.id}`}>
@@ -456,7 +465,7 @@ const eraText = (id: string, map: Texts, field: string, l: string) => map.get(`$
       <div class="panel-head"><h2>{t('官方账号与联系方式')}</h2></div>
       <div class="fields">
         <label class="wide">{t('官方账号（每行「名称 网址」，首页和关于页按这个顺序显示）')}<textarea name="accounts" rows="6" class="mono">{settings.accountsText}</textarea></label>
-        <label>{t('联系邮箱')}<input type="text" name="contact" value={settings.contact ?? ''} placeholder="contact@…" /></label>
+        <label>{t('联系邮箱')}<input type="text" name="contact" value={settings.contact ?? ''} placeholder="contact@…" /><Where at={t('关于页「下架申请与联系」')} /></label>
       </div>
       <div class="form-actions"><button class="primary" type="submit">{t('保存')}</button></div>
     </form>

@@ -9,6 +9,7 @@ import { db, type EditionRow, type ReleaseRow } from './db';
 import { parseIds } from './editions';
 import { summary, UserError } from './i18n';
 import { newId } from './ids';
+import { readLinks } from './links';
 import { Places, ensureEntityFolder, folderKey, freeFileName } from './locations';
 import { MBID, MB_UA, bandcampAlbum, mbCandidates, mbGet, scoreCandidate, type MbCandidate } from './metadata';
 import type { Tags } from './tagging/model';
@@ -256,8 +257,7 @@ export async function candidates(edition: EditionRow, release: ReleaseRow, query
     score: scoreCandidate({ trackCount: c.trackCount, catalogs: c.catalogs, title: c.releaseGroup?.title ?? c.title }, mine), url: `https://musicbrainz.org/release/${c.id}`,
   }));
   // The Bandcamp page the edition or the release names.
-  const links = JSON.parse(release.links || '{}') as Record<string, string>;
-  const bc = parseIds(edition.external_ids).bandcamp ?? Object.entries(links).find(([k, v]) => /bandcamp/i.test(k + v))?.[1];
+  const bc = parseIds(edition.external_ids).bandcamp ?? readLinks(release.links).find((l) => /bandcamp/i.test(l.name + l.url))?.url;
   if (bc && !query) {
     try {
       const b = await bandcampFull(bc);

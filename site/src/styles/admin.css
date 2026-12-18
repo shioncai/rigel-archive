@@ -936,11 +936,11 @@ details.native summary { cursor: pointer; color: var(--muted); font-size: 12px; 
 .cover-pick { display: flex; gap: 6px; flex-wrap: wrap; }
 .cover-pick select { flex: 1; min-width: 0; }
 .ed-archive { margin-top: 16px; }
-.archive-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; }
-.archive-grid > label { text-align: right; color: var(--muted); font-size: 13px; }
+.archive-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); gap: 14px 12px; align-items: start; }
+.archive-grid > label { text-align: right; color: var(--muted); font-size: 13px; padding-top: 8px; }
 .archive-grid .wide { grid-column: span 3; }
 .archive-grid input, .archive-grid select, .archive-grid textarea { width: 100%; }
-.archive-grid > span { display: flex; gap: 6px; }
+.archive-grid .with-link { display: flex; gap: 6px; }
 .with-link a { align-self: center; }
 .ed-tracks .tracks-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
 .ed-tracks .tracks-head h2 { margin: 0; margin-right: auto; }
@@ -1187,6 +1187,11 @@ dialog.jump p { margin: 4px 2px 0; }
 .fields > .wide, .fields > label.wide { grid-column: 1 / -1; }
 .fields input:not([type="checkbox"]):not([type="radio"]), .fields select, .fields textarea { width: 100%; }
 .fields .hint { font-size: 12px; color: var(--muted); }
+/* Under a field: where visitors see it (components/Where.astro), and the same on the tag editor's labels. */
+.where { display: block; font-size: 12px; line-height: 1.45; color: var(--ok); overflow-wrap: anywhere; }
+.where.off { color: var(--muted); }
+.where-mark { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--ok-soft); color: var(--ok); font-size: 11px; line-height: 1.5; font-weight: 400; cursor: help; }
+.af { display: grid; gap: 4px; min-width: 0; }
 .fields label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
 .form-actions .grow { flex: 1; }
@@ -1286,7 +1291,7 @@ details.more-tags { margin: 14px 0 0; border-top: 1px dashed var(--line); paddin
 details.more-tags > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
 details.more-tags > summary:hover { color: var(--text); }
 .tri-table td.new textarea { width: 100%; min-height: 0; font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; padding: 6px 8px; }
-.archive-grid > label[for="note"] { grid-column: 1; align-self: start; padding-top: 8px; }
+.archive-grid > :is(label[for="note"], label[for="note_ja"], label[for="admin_note"]) { grid-column: 1; }
 .files-tree td.downloads, .files-tree td:nth-child(3) { white-space: nowrap; }
 @media (max-width: 760px) {
   .rows .row-side .flag .ft { display: none; }

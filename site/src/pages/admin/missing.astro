@@ -25,14 +25,14 @@ const [counts, rows, empty] = await Promise.all([
   database.prepare('SELECT slot, status, count(*) AS n FROM editions GROUP BY slot, status').all<{ slot: string; status: EditionStatus; n: number }>(),
   database
     .prepare(
-      `SELECT e.id, e.slot, e.name, e.catalog_no, e.release_date, e.status, e.note, r.id AS release_id, r.catalog_no AS release_catalog, r.title,
+      `SELECT e.id, e.slot, e.name, e.catalog_no, e.release_date, e.status, e.note, e.admin_note, r.id AS release_id, r.catalog_no AS release_catalog, r.title,
               r.release_date AS release_released
        FROM editions e JOIN releases r ON r.id = e.release_id JOIN eras er ON er.id = r.era_id
        WHERE e.status IN (SELECT value FROM json_each(?1)) AND e.slot IN (SELECT value FROM json_each(?2))
        ORDER BY er.sort, r.release_date DESC NULLS LAST, r.catalog_no, e.slot`,
     )
     .bind(JSON.stringify(statuses), JSON.stringify(shown))
-    .all<{ id: string; slot: string; name: string; catalog_no: string | null; release_date: string | null; status: EditionStatus; note: string | null;
+    .all<{ id: string; slot: string; name: string; catalog_no: string | null; release_date: string | null; status: EditionStatus; note: string | null; admin_note: string | null;
       release_id: string; release_catalog: string | null; title: string; release_released: string | null }>(),
   // Releases with nothing collected: no edition that is collected or partly collected.
   database
@@ -96,7 +96,7 @@ const boardTypes = types.list.filter((x) => x.missing_board || x.id === type);
             <span class="muted"> {[e.catalog_no, e.release_date].filter(Boolean).join(' · ')}</span>
           </td>
           <td><span class={`chip ${e.status}`}>{t(EDITION_STATUS_LABELS[e.status])}</span></td>
-          <td>{e.note ?? ''}</td>
+          <td>{[e.note, e.admin_note].filter(Boolean).join(' · ')}</td>
         </tr>
       ))}
       {rows.results.length === 0 && <tr><td colspan="4" class="muted">{t('没有这样的版本')}</td></tr>}

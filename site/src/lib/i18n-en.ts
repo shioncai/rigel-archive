@@ -342,4 +342,9 @@ export const EN: Record<string, string> = {
   "乐谱": "Sheet music",
   "{n} 份": "{n}",
   "爱好者制作的非官方乐谱（PDF、MuseScore）。": "Unofficial sheet music made by fans (PDF, MuseScore).",
+  "介绍": "About this release",
+  "收起全文": "Show less",
+  "中文": "In Chinese",
+  "再版：{works}": "New edition: {works}",
+  "{event} 发行": "Released at {event}",
 };

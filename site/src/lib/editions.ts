@@ -12,6 +12,7 @@ import { Places, ensureEntityFolder } from './locations';
 import { dropSongs, exactTitleKey, loadTracks, titleFromFile, titleKey, trackNumber } from './tracks';
 import { foldLatin } from './titles';
 import { waitingAudio } from './processing';
+import { dropTexts, saveTexts } from './translations';
 import { chosenType, loadTypes, type TypeList } from './types';
 import { parseTags } from './tagging/model';
 import { newRowTags } from './rowtags';
@@ -100,6 +101,9 @@ export function editionPatch(form: FormData, siblings: EditionRow[], self: Editi
     // The album name is a tag of the rows now; the edition's own is kept for editions without rows.
     ...(form.has('album_title') ? { album_title: text(form, 'album_title', 300) } : {}),
     note: text(form, 'note', 2000),
+    // A form without them (新建版本) keeps what is stored.
+    ...(form.has('admin_note') ? { admin_note: text(form, 'admin_note', 4000) } : {}),
+    ...(form.has('event') ? { event: text(form, 'event', 100) } : {}),
     external_ids: JSON.stringify(ids),
   };
 }
@@ -142,6 +146,7 @@ export async function saveEdition(actor: string, release: ReleaseRow, edition: E
   if (isDefault) {
     for (const e of siblings) if (e.id !== edition.id && e.is_default) cs.updateKnown('edition', { id: e.id }, { is_default: 1 }, { is_default: 0 });
   }
+  await saveTexts(cs, 'edition', edition.id, ['note'], form);
   // Files keep the type of the edition they are filed under.
   if (patch.slot !== edition.slot) cs.updateFilesWhere('edition_id = ?', [edition.id], { slot: patch.slot });
   return cs.commit();
@@ -167,6 +172,7 @@ export async function deleteEdition(actor: string, release: ReleaseRow, edition:
   for (const r of rows) await cs.delete('edition_track', { id: r.id });
   const { results: children } = await database.prepare('SELECT id FROM editions WHERE based_on = ?').bind(edition.id).all<{ id: string }>();
   for (const c of children) cs.updateKnown('edition', { id: c.id }, { based_on: edition.id }, { based_on: null });
+  await dropTexts(cs, 'edition', edition.id);
   await cs.delete('edition', { id: edition.id });
   await cs.commit();
 }

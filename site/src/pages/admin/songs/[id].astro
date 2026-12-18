@@ -1,5 +1,6 @@
 ---
 import Admin from '../../../layouts/Admin.astro';
+import Where from '../../../components/Where.astro';
 import { FILE_KIND_LABELS, RIGHTS_LABELS } from '../../../lib/constants';
 import { loadTypes } from '../../../lib/types';
 import { db, parseFormat, releaseLabels, type FileRow } from '../../../lib/db';
@@ -208,6 +209,7 @@ const relationLabel = (r: SongRelation) => t(RELATION_LABELS[r.kind][r.out ? 'ou
     </select>
     <input type="text" name="note" placeholder={t('说明（可不填）')} size="24" />
     <button type="submit">{t('添加关系')}</button>
+    <Where at={t('乐曲页右侧「改编自」「出自」等栏，说明写在曲名下面；「同名但不是同一首」不公开')} />
   </form>
 
   {
@@ -246,8 +248,8 @@ const relationLabel = (r: SongRelation) => t(RELATION_LABELS[r.kind][r.out ? 'ou
   <h2>{t('资料')}</h2>
   <form method="post" class="panel form-grid">
     <input type="hidden" name="action" value="save" />
-    <label for="title">{t('标题')}</label><input id="title" type="text" name="title" value={song.title} required />
-    <label for="note">{t('备注')}</label><textarea id="note" name="note">{song.note ?? ''}</textarea>
+    <label for="title">{t('标题')}</label><span class="af"><input id="title" type="text" name="title" value={song.title} required /><Where at={t('乐曲页大标题、乐曲索引、搜索')} /></span>
+    <label for="note">{t('公开备注')}</label><span class="af"><textarea id="note" name="note">{song.note ?? ''}</textarea><Where at={t('乐曲页右侧「本站备注」')} /></span>
     <span></span><p><button class="primary" type="submit">{t('保存')}</button></p>
   </form>
 </Admin>

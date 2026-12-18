@@ -235,7 +235,7 @@ const cellText = (c: NonNullable<(typeof matrix.rows)[number]['cells'][number]>)
           <label>{t('发行日')}<input type="text" name="release_date" placeholder="YYYY-MM-DD" /></label>
           <label>{t('状态')}<select name="status">{EDITION_STATUSES.map((st) => <option value={st}>{t(EDITION_STATUS_LABELS[st])}</option>)}</select></label>
         </div>
-        <p class="muted small">{t('还没收到的版本也可以建，状态选「缺档」：它只出现在后台。')}</p>
+        <p class="muted small">{t('类型、名称、编号和发行日显示在公开站作品页的「版本」菜单里。还没收到的版本也可以建，状态选「缺档」：它只出现在后台。')}</p>
         <div class="dlg-buttons">
           <button type="button" data-close-dialog>{t('取消')}</button>
           <button type="submit" class="primary">{t('新建')}</button>
@@ -259,9 +259,10 @@ const cellText = (c: NonNullable<(typeof matrix.rows)[number]['cells'][number]>)
       <input type="hidden" name="section" value="tracks" />
       <input type="hidden" name="anchor" value="tracks" />
       <p class="muted small" set:html={translateHtml(lang, '各版本出现过的每一首（取并集）。各版的曲目顺序和标签在版本页编辑；同一首曲在别的作品里的版本在<a href="/admin/songs">乐曲</a>页合并。')} />
+      <p class="muted small">{t('公开的是标题、版本说明（写在曲名后的括号里）和时长：用在版本对照、乐曲页，以及没有写曲名标签的曲目上。备注不公开。')}</p>
       <table class="grid track-table" id="track-table">
         <thead>
-          <tr><th></th><th>{t('碟')}</th><th class="num">{t('序号')}</th><th>{t('标题')}</th><th>{t('版本说明')}</th><th>{t('时长')}</th><th>{t('乐曲')}</th><th>{t('备注')}</th><th>{t('删除')}</th></tr>
+          <tr><th></th><th>{t('碟')}</th><th class="num">{t('序号')}</th><th>{t('标题')}</th><th>{t('版本说明')}</th><th>{t('时长')}</th><th>{t('乐曲')}</th><th>{t('管理备注')}</th><th>{t('删除')}</th></tr>
         </thead>
         <tbody>
           {

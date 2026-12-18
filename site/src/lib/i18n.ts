@@ -91,11 +91,12 @@ export function translateHtml(lang: SiteLang, text: string, params?: Params): st
 
 /** An error whose message is a text to translate, with parameters. */
 export class UserError extends Error {
-  constructor(
-    readonly text: string,
-    readonly params?: Params,
-  ) {
+  readonly text: string;
+  readonly params?: Params;
+  constructor(text: string, params?: Params) {
     super(fill(text, params));
+    this.text = text;
+    this.params = params;
   }
 }
 

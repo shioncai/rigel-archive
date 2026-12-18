@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import Admin from '../../../layouts/Admin.astro';
 import FilePreview from '../../../components/FilePreview.astro';
 import PlacePicker from '../../../components/PlacePicker.astro';
+import Where from '../../../components/Where.astro';
 import { ChangeSet } from '../../../lib/changes';
 import {
   ARCHIVE_STATUS_LABELS, FILE_KIND_LABELS, FILE_STATE_LABELS, NAME_ENCODING_LABELS, RIGHTS, RIGHTS_LABELS,
@@ -545,17 +546,23 @@ const myDuration = fingerprint?.duration ?? fmt.duration ?? 0;
         {RIGHTS.map((r) => <option value={r} selected={file.rights === r}>{t(RIGHTS_LABELS[r])}</option>)}
       </select>
       <label for="role">{t('用途')}</label>
-      <input id="role" type="text" name="role" value={file.role ?? ''} list="role-list" placeholder="master、cover、booklet、web_archive …" />
-      <datalist id="role-list">{Object.entries(ROLE_LABELS).map(([v, l]) => <option value={v}>{t(l)}</option>)}</datalist>
+      <span class="af">
+        <input id="role" type="text" name="role" value={file.role ?? ''} list="role-list" placeholder="master、cover、booklet、web_archive …" />
+        <datalist id="role-list">{Object.entries(ROLE_LABELS).map(([v, l]) => <option value={v}>{t(l)}</option>)}</datalist>
+        <Where /><span class="muted small">{t('不会写出来，但「乐谱」会列入资料库的乐谱，「不是曲目」的音频会放进附件。')}</span>
+      </span>
       <label for="archive">{t('资料库分类')}</label>
+      <span class="af">
       <select id="archive" name="archive">
         <option value="">{t('自动（{category}）', { category: autoCategory ? t(ARCHIVE_CHOICE_LABELS[autoCategory]) : t('不列入资料库') })}</option>
         {ARCHIVE_CHOICES.map((c) => <option value={c} selected={file.archive === c}>{t(ARCHIVE_CHOICE_LABELS[c])}</option>)}
       </select>
+      <Where at={t('资料库的分类')} />
+      </span>
       <label for="download_name">{t('文件名（整理台显示与下载用）')}</label>
-      <input id="download_name" type="text" name="download_name" value={file.download_name ?? ''} placeholder={t('留空则用原文件名')} />
-      <label for="note">{t('备注')}</label>
-      <textarea id="note" name="note">{file.note ?? ''}</textarea>
+      <span class="af"><input id="download_name" type="text" name="download_name" value={file.download_name ?? ''} placeholder={t('留空则用原文件名')} /><Where at={t('作品页「附件」「文件」、资料库里的文件名')} /></span>
+      <label for="note">{t('管理备注')}</label>
+      <span class="af"><textarea id="note" name="note">{file.note ?? ''}</textarea><Where /></span>
     </div>
     <p><button class="primary" type="submit">{t('保存')}</button></p>
   </form>

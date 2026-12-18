@@ -8,6 +8,7 @@ import Dialogs from '../../../components/desk/Dialogs.astro';
 import FileIcon from '../../../components/desk/FileIcon.astro';
 import FolderIcon from '../../../components/desk/FolderIcon.astro';
 import PlacePicker from '../../../components/PlacePicker.astro';
+import Where from '../../../components/Where.astro';
 import { EXTRA_AUDIO, FILE_KIND_LABELS, RIGHTS_LABELS } from '../../../lib/constants';
 import { editionCovers } from '../../../lib/covers';
 import { db, parseFormat, type EditionRow, type FileRow, type ReleaseRow } from '../../../lib/db';
@@ -25,7 +26,9 @@ import { COVER_SQL } from '../../../lib/tagedit';
 import { COVER_MAX, editionContext, nameParts, preloadOriginals, taggedSource } from '../../../lib/tags';
 import { NAMING_PRESETS } from '../../../lib/naming';
 import { NEW_TYPE } from '../../../lib/types';
+import { eventNames } from '../../../lib/releases';
 import { setRights } from '../../../lib/rights';
+import { textsOf } from '../../../lib/translations';
 import { siteLangOf } from '../../../lib/public/paths';
 import { isPublicEdition, PUBLIC_EDITION_STATUSES } from '../../../lib/public/rules';
 import { parseClip, PLAYS, QUALITIES } from '../../../lib/access';
@@ -104,7 +107,7 @@ type F = Pick<
   'id' | 'name' | 'download_name' | 'ext' | 'size' | 'kind' | 'state' | 'dir' | 'folder_id' | 'track_id' | 'format' | 'sha256' | 'blob_key' | 'origin' | 'mtime'
   | 'edition_id' | 'sealed' | 'rights'
 > & { old: number };
-const [filesResult, audio] = await Promise.all([
+const [filesResult, audio, noteTexts, events] = await Promise.all([
   database
     .prepare(
       `SELECT id, name, download_name, ext, size, kind, state, dir, folder_id, track_id, format, sha256, blob_key, origin, mtime, edition_id, sealed, rights,
@@ -114,6 +117,8 @@ const [filesResult, audio] = await Promise.all([
     .bind(edition.id)
     .all<F>(),
   editionAudio(edition.id),
+  textsOf('edition', edition.id),
+  eventNames(),
 ]);
 const files = filesResult.results;
 const editor = await editorData(edition, release, places, t);
@@ -231,6 +236,7 @@ const KIND_FILTERS: Record<string, string> = { audio: N_('音频'), image: N_('�
 
   {withTracks && (
     <section data-tab-panel="tags" hidden>
+    <p class="muted small">{t('标着「公开」的标签显示在公开站，指着它可以看显示在哪里；其他标签只写进下载的文件。封面显示在作品页和列出作品的地方。')}</p>
     <div class="ed-top">
         <section class="panel ed-info" id="ed-info" aria-live="polite"><p class="muted">{t('正在载入…')}</p></section>
         <aside class="panel ed-cover" id="ed-cover"></aside>
@@ -498,39 +504,64 @@ const KIND_FILTERS: Record<string, string> = { audio: N_('音频'), image: N_('�
       <div class="panel-head"><h2>{t('版本资料')}</h2><span class="muted small">{t('只在本站使用，不写入文件')}</span></div>
       <div class="archive-grid">
         <label for="slot">{t('类型')}</label>
-        <span>
-          <select id="slot" name="slot" data-type-select>
-            {places.types.options(t).map((o) => <option value={o.id} selected={edition.slot === o.id}>{o.label}</option>)}
-            <option value={NEW_TYPE}>{t('＋ 新类型…')}</option>
-          </select>
-          <input type="text" name="new_type" maxlength="40" data-new-type hidden placeholder={t('新类型名称')} />
-        </span>
+        <div class="af">
+          <span class="with-link">
+            <select id="slot" name="slot" data-type-select>
+              {places.types.options(t).map((o) => <option value={o.id} selected={edition.slot === o.id}>{o.label}</option>)}
+              <option value={NEW_TYPE}>{t('＋ 新类型…')}</option>
+            </select>
+            <input type="text" name="new_type" maxlength="40" data-new-type hidden placeholder={t('新类型名称')} />
+          </span>
+          <Where at={t('版本名称的前半，如「流媒体 · Bandcamp - wav」')} />
+        </div>
         <label for="name">{t('名称')}</label>
-        <input id="name" type="text" name="name" value={edition.name} placeholder={t('如「初版」「第 2 版」「Bandcamp」「扫图集」')} />
+        <div class="af"><input id="name" type="text" name="name" value={edition.name} placeholder={t('如「初版」「第 2 版」「Bandcamp」「扫图集」')} /><Where at={t('作品页「版本」菜单、版本对照、乐曲页的录音列表')} /></div>
         <label for="status">{t('状态')}</label>
-        <select id="status" name="status">{EDITION_STATUSES.map((s) => <option value={s} selected={edition.status === s}>{t(EDITION_STATUS_LABELS[s])}</option>)}</select>
+        <div class="af">
+          <select id="status" name="status">{EDITION_STATUSES.map((s) => <option value={s} selected={edition.status === s}>{t(EDITION_STATUS_LABELS[s])}</option>)}</select>
+          <Where at={t('只有「已收录」和「部分缺档」的版本会显示；「部分缺档」会标出来')} />
+        </div>
         <label for="track_count">{t('声明曲数')}</label>
-        <input id="track_count" type="number" name="track_count" value={edition.track_count ?? ''} min="0" max="999" />
+        <div class="af"><input id="track_count" type="number" name="track_count" value={edition.track_count ?? ''} min="0" max="999" /><Where /></div>
         <label for="catalog_no">{t('编号')}</label>
-        <input id="catalog_no" type="text" name="catalog_no" value={edition.catalog_no ?? ''} placeholder="RTCD-004A" />
+        <div class="af"><input id="catalog_no" type="text" name="catalog_no" value={edition.catalog_no ?? ''} placeholder="RTCD-004A" /><Where at={t('作品页右侧版本名下一行、「版本」菜单；留空则用作品的编号')} /></div>
         <label for="release_date">{t('发行日')}</label>
-        <input id="release_date" type="text" name="release_date" value={edition.release_date ?? ''} placeholder="YYYY-MM-DD" />
+        <div class="af"><input id="release_date" type="text" name="release_date" value={edition.release_date ?? ''} placeholder="YYYY-MM-DD" /><Where at={t('作品页右侧版本名下一行、「版本」菜单、版本对照；留空则用作品的日期')} /></div>
+        <label for="event">{t('首发活动')}</label>
+        <div class="af"><input id="event" type="text" name="event" value={edition.event ?? ''} placeholder={release.event ? t('和作品（{event}）不同时才填', { event: release.event }) : t('和作品不同时才填')} list="event-names" autocomplete="off" /><Where at={t('作品页右侧版本名下一行「… 发行」；年表该活动的「再版」（要有发行日）')} /></div>
         <label for="source">{t('来源')}</label>
-        <input id="source" type="text" name="source" value={edition.source ?? ''} placeholder={t('商店、平台或抓轨者')} />
+        <div class="af"><input id="source" type="text" name="source" value={edition.source ?? ''} placeholder={t('商店、平台或网站，如 Bandcamp')} /><Where at={t('作品页「制作」的「来源」、版本对照；不要写获取途径')} /></div>
         <label for="musicbrainz_release">MusicBrainz</label>
-        <span class="with-link">
-          <input id="musicbrainz_release" type="text" name="musicbrainz_release" value={ids.musicbrainz_release ?? ''} placeholder={t('发行 ID')} />
-          {ids.musicbrainz_release && <a href={`https://musicbrainz.org/release/${ids.musicbrainz_release}`} target="_blank" rel="noopener">↗</a>}
-        </span>
+        <div class="af">
+          <span class="with-link">
+            <input id="musicbrainz_release" type="text" name="musicbrainz_release" value={ids.musicbrainz_release ?? ''} placeholder={t('发行 ID')} />
+            {ids.musicbrainz_release && <a href={`https://musicbrainz.org/release/${ids.musicbrainz_release}`} target="_blank" rel="noopener">↗</a>}
+          </span>
+          <Where at={t('选中这个版本时，作品页「链接」里')} />
+        </div>
         <label for="bandcamp">Bandcamp</label>
-        <span class="with-link">
-          <input id="bandcamp" type="text" name="bandcamp" value={ids.bandcamp ?? ''} placeholder="https://….bandcamp.com/album/…" />
-          {ids.bandcamp && <a href={ids.bandcamp} target="_blank" rel="noopener">↗</a>}
-        </span>
-        <label for="note">{withTracks ? t('备注') : t('说明')}</label>
-        <textarea id="note" name="note" class="wide">{edition.note ?? ''}</textarea>
+        <div class="af">
+          <span class="with-link">
+            <input id="bandcamp" type="text" name="bandcamp" value={ids.bandcamp ?? ''} placeholder="https://….bandcamp.com/album/…" />
+            {ids.bandcamp && <a href={ids.bandcamp} target="_blank" rel="noopener">↗</a>}
+          </span>
+          <Where at={t('选中这个版本时，作品页「链接」里；作品的链接已有同一网址时不重复显示')} />
+        </div>
+        <label for="note">{t('公开备注')}</label>
+        <div class="af wide">
+          <textarea id="note" name="note" rows="4">{edition.note ?? ''}</textarea>
+          <Where at={t('选中这个版本时，作品页右侧「本站备注」；版本对照底部「各版本说明」')} />
+          <span class="muted small">{t('写给访客看的中文说明。文件怎么得到的、内部路径、整理经过写在下面的管理备注里。')}</span>
+        </div>
+        <label for="note_ja">{t('公开备注 · {lang}', { lang: t('日文') })}</label>
+        <div class="af"><textarea id="note_ja" name="note_ja" rows="3">{noteTexts.get('note/ja') ?? ''}</textarea><Where at={t('{lang}页面的同一位置；留空则显示中文并标明', { lang: t('日文') })} /></div>
+        <label for="note_en">{t('公开备注 · {lang}', { lang: t('英文') })}</label>
+        <div class="af"><textarea id="note_en" name="note_en" rows="3">{noteTexts.get('note/en') ?? ''}</textarea><Where at={t('{lang}页面的同一位置；留空则显示中文并标明', { lang: t('英文') })} /></div>
+        <label for="admin_note">{t('管理备注')}</label>
+        <div class="af wide"><textarea id="admin_note" name="admin_note" rows="4">{edition.admin_note ?? ''}</textarea><Where /></div>
       </div>
-      <p><label class="inline-check"><input type="checkbox" name="is_default" value="1" checked={!!edition.is_default} /> {t('公开页默认显示这个版本')}</label></p>
+      <datalist id="event-names">{events.map((e) => <option value={e} />)}</datalist>
+      <p><label class="inline-check"><input type="checkbox" name="is_default" value="1" checked={!!edition.is_default} /> {t('公开页默认显示这个版本')}</label> <span class="muted small">{t('都不勾选时，自动打开曲目最多的版本（曲数相同取最新的）。')}</span></p>
       <div class="form-actions"><button class="primary" type="submit">{t('保存')}</button> <span class="muted small" data-archive-note hidden>{t('标签的改动还没保存，先保存或放弃它们')}</span></div>
     </form>
   

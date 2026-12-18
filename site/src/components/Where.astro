@@ -1,0 +1,10 @@
+---
+// Under a field of the admin's forms: whether visitors see what is typed there, and where on the public site —
+// 「公开：作品页标题下方」, else 「不公开」. `at` is the place, already translated. Every field the public site
+// shows carries one, so nobody has to guess (the tag editor marks its own, scripts/edition.ts).
+interface Props { at?: string | null }
+const { at } = Astro.props;
+const { t } = Astro.locals;
+---
+
+<span class:list={['where', { off: !at }]}>{at ? t('公开：{place}', { place: at }) : t('不公开')}</span>

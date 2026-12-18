@@ -3,6 +3,8 @@ import { db, type ReleaseRow } from './db';
 import { chosenForm, kindOf, loadForms } from './forms';
 import { N_, summary, UserError } from './i18n';
 import { newId } from './ids';
+import { linksPatch } from './links';
+import { saveTexts } from './translations';
 
 const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
@@ -25,32 +27,15 @@ export function parseAliases(raw: string | null): string {
   return JSON.stringify([...new Set(list)]);
 }
 
-/** Lines of "name URL" -> JSON object. */
-export function parseLinks(raw: string | null): string {
-  const links: Record<string, string> = {};
-  for (const line of (raw ?? '').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const match = trimmed.match(/^(\S+)\s+(https?:\/\/\S+)$/);
-    if (!match) throw new UserError('链接格式应为「名称 网址」：{line}', { line: trimmed });
-    links[match[1]] = match[2];
-  }
-  return JSON.stringify(links, Object.keys(links).sort());
-}
-
-export function linksToText(json: string): string {
-  return Object.entries(JSON.parse(json || '{}') as Record<string, string>).map(([k, v]) => `${k} ${v}`).join('\n');
-}
-
 export function aliasesToText(json: string): string {
   return (JSON.parse(json || '[]') as string[]).join('\n');
 }
 
 /**
  * The release fields of the form. Its 形式 may be 「＋ 新形式…」: the new form is made in `cs`, before the
- * release that uses it.
+ * release that uses it. `stored`: the release's links as they are (an existing one).
  */
-export async function releaseInfoPatch(form: FormData, cs: ChangeSet): Promise<Record<string, unknown>> {
+export async function releaseInfoPatch(form: FormData, cs: ChangeSet, stored?: string): Promise<Record<string, unknown>> {
   const title = text(form, 'title');
   if (!title) throw new UserError('标题不能为空');
   const releaseForm = chosenForm(cs, await loadForms(), text(form, 'form'), text(form, 'new_form'));
@@ -75,7 +60,7 @@ export async function releaseInfoPatch(form: FormData, cs: ChangeSet): Promise<R
     track_count: trackCount ? Number(trackCount) : null,
     ...kept('price'),
     aliases: parseAliases(text(form, 'aliases')),
-    links: parseLinks(text(form, 'links')),
+    links: linksPatch(text(form, 'links'), stored),
     description: text(form, 'description'),
     note: text(form, 'note'),
     artist: text(form, 'artist'),
@@ -87,6 +72,17 @@ export interface EraRow { id: string; name: string; sort: number }
 
 export async function loadEras(): Promise<EraRow[]> {
   return (await db().prepare('SELECT id, name, sort FROM eras ORDER BY sort, name').all<EraRow>()).results;
+}
+
+/** The events (首发活动) the works and their editions name, the latest first: offered while typing, as the 年表 merges equal names only. */
+export async function eventNames(): Promise<string[]> {
+  const { results } = await db()
+    .prepare(
+      `SELECT event FROM (SELECT event, release_date FROM releases UNION ALL SELECT event, release_date FROM editions)
+       WHERE event IS NOT NULL AND trim(event) != '' GROUP BY event ORDER BY max(release_date) DESC`,
+    )
+    .all<{ event: string }>();
+  return results.map((r) => r.event);
 }
 
 async function checkEra(id: unknown) {
@@ -115,7 +111,7 @@ async function placeReleaseFolder(cs: ChangeSet, releaseId: string, eraId: strin
 
 export async function saveInfo(actor: string, release: ReleaseRow, form: FormData): Promise<number> {
   const cs = new ChangeSet(db(), actor, summary('作品 {release}：修改作品信息', { release: release.catalog_no ?? release.title }));
-  const patch = await releaseInfoPatch(form, cs);
+  const patch = await releaseInfoPatch(form, cs, release.links);
   await checkEra(patch.era_id);
   if (patch.catalog_no && patch.catalog_no !== release.catalog_no) {
     const clash = await db().prepare('SELECT id FROM releases WHERE catalog_no = ? AND id != ?').bind(patch.catalog_no, release.id).first();
@@ -123,7 +119,7 @@ export async function saveInfo(actor: string, release: ReleaseRow, form: FormDat
   }
   await cs.update('release', { id: release.id }, patch);
   if (patch.era_id !== release.era_id) await placeReleaseFolder(cs, release.id, String(patch.era_id));
-  await applyTranslations(cs, release, form);
+  await saveTexts(cs, 'release', release.id, ['title', 'description'], form);
   return cs.commit();
 }
 
@@ -133,28 +129,6 @@ export async function setReleaseState(actor: string, release: ReleaseRow, state:
   const cs = new ChangeSet(db(), actor, summary(state === 'published' ? '作品 {release}：发布到公开站' : '作品 {release}：改回草稿', { release: release.catalog_no ?? release.title }));
   cs.updateKnown('release', { id: release.id }, { state: release.state }, { state });
   return cs.commit();
-}
-
-export const TRANSLATED_FIELDS = ['title', 'description'] as const;
-export const LANGS = ['zh', 'ja', 'en'] as const;
-
-/** The title and description in each language, from the form's `<field>_<lang>` (those it has), into `cs`. */
-async function applyTranslations(cs: ChangeSet, release: ReleaseRow, form: FormData): Promise<void> {
-  const { results } = await db()
-    .prepare("SELECT field, lang, value, status FROM translations WHERE entity = 'release' AND entity_id = ?")
-    .bind(release.id)
-    .all<{ field: string; lang: string; value: string; status: string }>();
-  for (const field of TRANSLATED_FIELDS) {
-    for (const lang of LANGS) {
-      if (!form.has(`${field}_${lang}`)) continue;
-      const value = text(form, `${field}_${lang}`);
-      const key = { entity: 'release', entity_id: release.id, field, lang };
-      const existing = results.find((r) => r.field === field && r.lang === lang);
-      if (existing && !value) await cs.delete('translation', key);
-      else if (existing && value && value !== existing.value) cs.updateKnown('translation', key, existing, { value });
-      else if (!existing && value) cs.create('translation', { ...key, value, status: 'approved' });
-    }
-  }
 }
 
 export async function createRelease(actor: string, form: FormData): Promise<string> {

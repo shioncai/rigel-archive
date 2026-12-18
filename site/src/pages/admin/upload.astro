@@ -1,6 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import PlacePicker from '../../components/PlacePicker.astro';
+import Where from '../../components/Where.astro';
 import { UPLOAD_ROOT } from '../../lib/constants';
 import { translateHtml } from '../../lib/i18n';
 import { Places } from '../../lib/locations';
@@ -22,8 +23,8 @@ const places = await Places.load();
       <span id="place-path" class="muted">{t('不指定，在整理台再放')}</span>
       <button type="button" id="clear-place" class="link" hidden>{t('清除')}</button>
     </span>
-    <label for="up-note">{t('备注（可选）')}</label>
-    <input id="up-note" type="text" placeholder={t('例如：来源、获得方式；会写到每个文件上')} />
+    <label for="up-note">{t('管理备注（可选）')}</label>
+    <span class="af"><input id="up-note" type="text" placeholder={t('例如：来源、获得方式；会写到每个文件上')} /><Where /></span>
   </div>
   <p class="muted">{t('指定了位置时，文件连同所在的文件夹直接放进那里；那里已有同名文件时，新文件自动加编号，如「cover (2).jpg」。不指定则放在整理台「未归档 › {root} › 上传时间」下。之后都可以在整理台调整。', { root: UPLOAD_ROOT })}</p>
 

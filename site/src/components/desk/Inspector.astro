@@ -3,6 +3,7 @@
 // open folder or list. Buttons carry data-act (handled by scripts/desk.ts); forms with data-op are
 // sent to /admin/desk/folder as JSON.
 import FilePreview from '../FilePreview.astro';
+import Where from '../Where.astro';
 import FolderIcon from './FolderIcon.astro';
 import { FILE_KIND_LABELS, FILE_STATE_LABELS, RIGHTS, RIGHTS_LABELS, ROLE_LABELS } from '../../lib/constants';
 import { formatBytes, formatSpec, percent } from '../../lib/format';
@@ -120,6 +121,7 @@ const statusLabel = (s: string) => t(EDITION_STATUS_LABELS[s as keyof typeof EDI
             <h4>{t('说明')}</h4>
             <form data-op="info" data-folder={f.id} class="stack">
               <textarea name="description" rows="3" placeholder={t('写给整理者看的说明，显示在文件夹顶部')}>{f.description ?? ''}</textarea>
+              <Where />
               <label>{t('说明文件')}
                 <select name="readme_file_id">
                   <option value="">{t('（无）')}</option>
@@ -265,9 +267,10 @@ const statusLabel = (s: string) => t(EDITION_STATUS_LABELS[s as keyof typeof EDI
             </section>
           )}
           <section class="insp-sec">
-            <h4>{t('备注')}</h4>
+            <h4>{t('管理备注')}</h4>
             <form data-op="note" data-file={f.id} class="stack">
               <textarea name="note" rows="2">{f.note ?? ''}</textarea>
+              <Where />
               <button type="submit">{t('保存')}</button>
             </form>
           </section>

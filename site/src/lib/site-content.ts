@@ -9,9 +9,9 @@ import { db } from './db';
 import { N_, summary, UserError } from './i18n';
 import { AUTO_CATEGORY_SQL, CATEGORY_SQL } from './public/archive';
 import { FILED_FILE, LISTED_FILE, PUBLIC_EDITION, PUBLIC_RELEASE } from './public/rules';
+import { dropTexts, saveTexts } from './translations';
 
 export const CONTENT_LANGS = ['zh', 'ja', 'en'] as const;
-type Lang = (typeof CONTENT_LANGS)[number];
 export type Platform = 'x' | 'facebook' | 'other';
 export const TIMELINE_KINDS = ['event', 'era', 'game', 'other', 'release'] as const;
 
@@ -59,30 +59,6 @@ export async function loadContent() {
   const byEntity = new Map<string, Texts>([['post', new Map()], ['notice', new Map()], ['timeline', new Map()]]);
   for (const r of texts.results) byEntity.get(r.entity)?.set(`${r.entity_id}/${r.field}/${r.lang}`, r.value);
   return { posts: posts.results, notices: notices.results, entries: entries.results, texts: byEntity };
-}
-
-/** The translations of `fields` from the form (`<field>_<lang>`), written for one row. */
-async function saveTexts(cs: ChangeSet, entity: string, id: string, fields: readonly string[], form: FormData) {
-  const { results } = await db()
-    .prepare('SELECT field, lang, value, status FROM translations WHERE entity = ? AND entity_id = ?')
-    .bind(entity, id)
-    .all<{ field: string; lang: string; value: string; status: string }>();
-  for (const field of fields) {
-    for (const lang of CONTENT_LANGS) {
-      if (!form.has(`${field}_${lang}`)) continue;
-      const value = text(form, `${field}_${lang}`);
-      const key = { entity, entity_id: id, field, lang };
-      const existing = results.find((r) => r.field === field && r.lang === lang);
-      if (existing && !value) await cs.delete('translation', key);
-      else if (existing && value && value !== existing.value) cs.updateKnown('translation', key, existing, { value });
-      else if (!existing && value) cs.create('translation', { ...key, value, status: 'approved' });
-    }
-  }
-}
-
-async function dropTexts(cs: ChangeSet, entity: string, id: string) {
-  const { results } = await db().prepare('SELECT field, lang FROM translations WHERE entity = ? AND entity_id = ?').bind(entity, id).all<{ field: string; lang: Lang }>();
-  for (const r of results) await cs.delete('translation', { entity, entity_id: id, field: r.field, lang: r.lang });
 }
 
 // ------------------------------------------------------------------ 近况

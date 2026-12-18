@@ -73,7 +73,9 @@ export interface EditionRow {
   album_title: string | null;
   cover_file_id: string | null;
   external_ids: string;
-  note: string | null;
+  note: string | null; // shown to visitors (本站备注), in Chinese; translations: entity 'edition', field 'note'
+  admin_note: string | null; // for the organizers only
+  event: string | null; // where it was first sold, when not where the work was (a second press)
   sort: number;
   // 文件权限 (migration 0014, lib/access.ts): shown on the public site, and its files' defaults
   pub_shown: number;

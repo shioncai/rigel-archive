@@ -11,6 +11,7 @@ import {
   NO_PLACE, Places, TOP, UNPLACED, checkFolderName, ensureFolder, folderKey, markEditionsCollected,
   nextSort, type Context, type FolderInfo, type FolderType,
 } from './locations';
+import { dropTexts } from './translations';
 import { NEW_TYPE, addType } from './types';
 
 /** A move would put two folders of the same name side by side: the admin chooses to merge or keep both. */
@@ -428,6 +429,7 @@ export async function deleteFolders(actor: string, ids: string[], confirmed: boo
     // Folders children first (the undo restores them parents first).
     cs.deleteWhere('folder', 't.id IN (SELECT value FROM json_each(?1))', [JSON.stringify([...sub].reverse())],
       '(SELECT j.key FROM json_each(?1) j WHERE j.value = t.id)');
+    if (editions.length) await dropTexts(cs, 'edition', ...editions);
     if (editions.length) cs.deleteWhere('edition', 't.id IN (SELECT value FROM json_each(?1))', [JSON.stringify(editions)]);
     for (const e of editions) places.editions.delete(e);
     if (f.release_id) await deleteRelease(cs, f.release_id);
@@ -439,10 +441,7 @@ export async function deleteFolders(actor: string, ids: string[], confirmed: boo
 
 /** The rows only a release has (its translations), then the release itself. Its files and folders are handled by the caller. */
 async function deleteRelease(cs: ChangeSet, releaseId: string) {
-  const { results } = await db().prepare("SELECT field, lang FROM translations WHERE entity = 'release' AND entity_id = ?").bind(releaseId).all();
-  for (const r of results as { field: string; lang: string }[]) {
-    await cs.delete('translation', { entity: 'release', entity_id: releaseId, field: r.field, lang: r.lang });
-  }
+  await dropTexts(cs, 'release', releaseId);
   await cs.delete('release', { id: releaseId });
 }
 

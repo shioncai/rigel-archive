@@ -62,7 +62,7 @@ export const ENTITIES = {
     key: ['id'],
     fields: [
       'release_id', 'slot', 'name', 'catalog_no', 'release_date', 'source', 'status', 'based_on', 'is_default',
-      'track_count', 'album_title', 'cover_file_id', 'external_ids', 'note', 'sort',
+      'track_count', 'album_title', 'cover_file_id', 'external_ids', 'note', 'admin_note', 'event', 'sort',
       'pub_shown', 'pub_visible', 'pub_play', 'pub_clip', 'pub_quality', 'pub_download',
     ],
     touch: true,

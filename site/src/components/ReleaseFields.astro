@@ -2,10 +2,12 @@
 // A work's fields (作品页「信息」, 新建作品): what the public site shows first — title and its translations, form,
 // 名义, series, date, 首发活动 (the 年表's 活动 come from it), catalogue number, description and links — then, folded,
 // what only the admin uses (the artist written into tagged downloads, the declared track count, aliases for
-// matching folders, a private note). Translations are shown when `translations` is given (an existing work).
+// matching folders, a private note). Each says where the public site shows it (Where.astro). Translations are shown when `translations` is given (an existing work).
 import type { ReleaseRow } from '../lib/db';
 import { NEW_FORM, loadForms } from '../lib/forms';
-import { aliasesToText, linksToText, loadEras } from '../lib/releases';
+import { linksToText } from '../lib/links';
+import { aliasesToText, eventNames, loadEras } from '../lib/releases';
+import Where from './Where.astro';
 
 interface Props {
   release?: Partial<ReleaseRow>;
@@ -15,15 +17,15 @@ interface Props {
 const r = Astro.props.release ?? {};
 const tr = Astro.props.translations;
 const { t } = Astro.locals;
-const [eras, forms] = await Promise.all([loadEras(), loadForms()]);
+const [eras, forms, events] = await Promise.all([loadEras(), loadForms(), eventNames()]);
 const current = r.form ?? (r.id ? '' : 'album');
 const LANGS = [['zh', t('中文')], ['ja', t('日文')], ['en', t('英文')]] as const;
 ---
 
 <div class="fields release-fields">
-  <label class="wide">{t('标题（原文）')}<input type="text" name="title" value={r.title ?? ''} required /></label>
+  <label class="wide">{t('标题（原文）')}<input type="text" name="title" value={r.title ?? ''} required /><Where at={t('作品页大标题；首页、作品库、年表等所有列出作品的地方')} /></label>
   {tr && LANGS.map(([code, name]) => (
-    <label>{t('标题 · {lang}', { lang: name })}<input type="text" name={`title_${code}`} value={tr.get(`title/${code}`) ?? ''} placeholder={code === 'ja' ? t('原文不是日文时填写') : ''} /></label>
+    <label>{t('标题 · {lang}', { lang: name })}<input type="text" name={`title_${code}`} value={tr.get(`title/${code}`) ?? ''} placeholder={code === 'ja' ? t('原文不是日文时填写') : ''} /><Where at={t('作品页大标题下的小字（标题自带「-副题-」时显示副题）、作品库的列表视图、搜索')} /></label>
   ))}
   <label>{t('形式')}
     <span class="form-choice">
@@ -34,29 +36,32 @@ const LANGS = [['zh', t('中文')], ['ja', t('日文')], ['en', t('英文')]] as
       </select>
       <input type="text" name="new_form" maxlength="40" data-new-form hidden placeholder={t('新形式的名称，如「EP」「会场限定」')} />
     </span>
+    <Where at={t('作品页标题上方一行；作品库的「形式」筛选')} />
   </label>
   <label>{t('名义')}
     <select name="era_id">
       {eras.map((e) => <option value={e.id} selected={(r.era_id ?? eras[0]?.id) === e.id}>{e.name}</option>)}
     </select>
+    <Where at={t('作品页标题下方；作品库的「名义」筛选、名义页')} />
   </label>
-  <label>{t('系列')}<input type="text" name="series" value={r.series ?? ''} placeholder="SOLROS/Lengsel …" /></label>
-  <label>{t('发行日期')}<input type="text" name="release_date" value={r.release_date ?? ''} placeholder={t('YYYY-MM-DD（可只填年或年月）')} /></label>
-  <label>{t('首发活动')}<input type="text" name="event" value={r.event ?? ''} placeholder="M3-2026秋 …" /><span class="hint">{t('年表的「活动」由此生成')}</span></label>
-  <label>{t('编号')}<input type="text" name="catalog_no" value={r.catalog_no ?? ''} placeholder="RTCD-014" /></label>
-  <label class="wide">{t('介绍（原文）')}<textarea name="description" rows="4">{r.description ?? ''}</textarea></label>
+  <label>{t('系列')}<input type="text" name="series" value={r.series ?? ''} placeholder="SOLROS/Lengsel …" /><Where at={t('作品库的「系列」筛选、系列页；作品页不写')} /></label>
+  <label>{t('发行日期')}<input type="text" name="release_date" value={r.release_date ?? ''} placeholder={t('YYYY-MM-DD（可只填年或年月）')} /><Where at={t('作品页标题上方一行；年表、作品库按它排列')} /></label>
+  <label>{t('首发活动')}<input type="text" name="event" value={r.event ?? ''} placeholder="M3-2026秋 …" list="event-names" autocomplete="off" /><Where at={t('作品页标题下方「… 首发」；年表的「活动」')} /><span class="hint">{t('同一个活动要写成一样，年表才会合并；输入时可选已有的名称。')}</span></label>
+  <label>{t('编号')}<input type="text" name="catalog_no" value={r.catalog_no ?? ''} placeholder="RTCD-014" /><Where at={t('作品页标题上方一行；作品库、年表、搜索')} /></label>
+  <label class="wide">{t('介绍（原文）')}<textarea name="description" rows="4">{r.description ?? ''}</textarea><Where at={t('作品页「介绍」（宽屏在曲目右侧，手机在曲目上方），选哪个版本都显示')} /></label>
   {tr && LANGS.map(([code, name]) => (
-    <label>{t('介绍 · {lang}', { lang: name })}<textarea name={`description_${code}`} rows="4">{tr.get(`description/${code}`) ?? ''}</textarea></label>
+    <label>{t('介绍 · {lang}', { lang: name })}<textarea name={`description_${code}`} rows="4">{tr.get(`description/${code}`) ?? ''}</textarea><Where at={t('{lang}页面的「介绍」；留空则显示原文', { lang: name })} /></label>
   ))}
-  <label class="wide">{t('链接（每行「名称 网址」）')}<textarea name="links" rows="2" placeholder="official https://rigeltheatre.com/…">{linksToText(r.links ?? '{}')}</textarea></label>
+  <label class="wide">{t('链接（每行「名称 网址」，后面可以加说明）')}<textarea name="links" rows="4" placeholder="official https://rigeltheatre.com/…">{linksToText(r.links)}</textarea><Where at={t('作品页「链接」，按这里的顺序；同一个平台可以写多行')} /><span class="hint">{t('名称用 official、bandcamp、youtube、soundcloud 等会显示成平台名。说明用来区分同平台的几条，译文用 | 隔开：soundcloud https://… 第 2 版试听 | 第2版 試聴 | 2nd edition demo')}</span></label>
 </div>
+<datalist id="event-names">{events.map((e) => <option value={e} />)}</datalist>
 <details class="more-fields">
   <summary>{t('更多：下载标签、别名、管理备注')}</summary>
   <div class="fields">
-    <label>{t('艺术家（整理版标签）')}<input type="text" name="artist" value={r.artist ?? ''} placeholder={t('留空则用名义名称，如 Rigël Theatre')} /></label>
-    <label>{t('曲数')}<input type="number" min="0" name="track_count" value={r.track_count ?? ''} /></label>
-    <label class="wide">{t('别名（每行一个，用于匹配文件夹和文件名）')}<textarea name="aliases" rows="2">{aliasesToText(r.aliases ?? '[]')}</textarea></label>
-    <label class="wide">{t('管理备注（不公开）')}<textarea name="note" rows="2">{r.note ?? ''}</textarea></label>
+    <label>{t('艺术家（整理版标签）')}<input type="text" name="artist" value={r.artist ?? ''} placeholder={t('留空则用名义名称，如 Rigël Theatre')} /><Where /><span class="hint">{t('写进下载文件的标签。')}</span></label>
+    <label>{t('曲数')}<input type="number" min="0" name="track_count" value={r.track_count ?? ''} /><Where at={t('作品还没有曲目表时，作品库和年表里的曲数')} /></label>
+    <label class="wide">{t('别名（每行一个，用于匹配文件夹和文件名）')}<textarea name="aliases" rows="2">{aliasesToText(r.aliases ?? '[]')}</textarea><Where /></label>
+    <label class="wide">{t('管理备注')}<textarea name="note" rows="2">{r.note ?? ''}</textarea><Where /></label>
   </div>
 </details>
 <input type="hidden" name="state" value={r.state ?? 'draft'} />
