@@ -1,514 +1,239 @@
-# Rigël Theatre 粉丝站（站名待定）
+# Rigël Archive
 
-设计文档：https://claude.ai/code/artifact/5ee23162-4144-4a62-9504-ab7e28d2607d
+An unofficial fan archive of the doujin music circle [Rigël Theatre](https://rigeltheatre.com/) and its composer's
+earlier projects: **https://rigeltheatre.fans** (Chinese, Japanese and English).
 
-公开站：https://rigeltheatre.fans/ ；后台（Cloudflare Access 保护，只有管理组能进）：https://admin.rigeltheatre.fans/admin/ 。
-整理工作都在线上进行（大批量的整理先在本地数据库副本上做、演练无误后把修改记录重放到线上，做法见工作区的
-`organize/README.md`）。上传后的核对与解包、推流版与预览、声学指纹，都由 Cloudflare 容器里的
-处理程序自动完成（每晚的加密备份也由它做，但 B2 尚未开通，见「加密备份」），本机不需要常驻任何程序；
-本机只在导入新的合辑文件时用 `ra push` 把原件传上去。
-后台有中文与日文界面（左下角切换，或在「管理组」页给每位成员设定）。
+This repository holds the code of the public site, the admin where the catalogue is organized, and the program that
+processes uploaded files. It contains no music, artwork or other archived material, and no database.
 
-| 目录 | 内容 |
+> The site is not affiliated with Rigël Theatre. The works belong to Rigël Theatre and their respective rights holders.
+> For questions or takedown requests, write to contact@rigeltheatre.fans.
+
+## What it does
+
+**Public site**
+
+- Works with all their editions (CD pressings, digital releases, web versions) and a track-by-edition comparison
+- Songs: every recording of a composition across works, with medleys and related songs
+- A timeline, pages per era and series, music game appearances, search
+- An archive of videos, MIDI files, BMS charts and scores, and a museum where old websites can be browsed read-only
+- A player that keeps playing between pages: lossless or data saver, queue, lyrics, waveform, resume
+
+**Admin**
+
+- A file-explorer-like desk for sorting files into works and editions, with rule-based suggestions and smart folders
+- Track lists, a tag editor and metadata lookup (MusicBrainz, Bandcamp); downloads are tagged on the fly and the
+  originals never change
+- Visibility, playback and sound quality settings per edition or file, capped by the file's rights
+- Changes to the catalogue are recorded and can be undone
+- Interface in Chinese and Japanese
+
+**Processing**
+
+- Checks and unpacks uploads, makes streaming files, previews, preview clips and waveforms
+- Finds the same recording across encodings and masters with acoustic fingerprints
+
+## Architecture
+
+| Part | Built with |
 | --- | --- |
-| `site/` | 网站与管理后台：Astro 7 + Cloudflare Workers，D1 数据库，R2 存储 |
-| `tools/ra/` | 导入工具与处理程序 `ra`（Python，用 uv 管理）：扫描、解包、读规格、归类建议、种子数据、上传到云端、处理队列、推流版、声学指纹、备份；`Dockerfile` 是云端容器的镜像 |
-| `tools/site-check/` | 公开站的浏览器检查脚本（Playwright）：爬站、各尺寸排版、交互、播放器 |
-| `tools/ra/cloud.env` | 连接线上站点的地址与密钥（服务令牌、处理程序令牌）；只在本机，不进 git |
-| `tools/ra/backup.env` | B2 密钥与备份加密口令；只在本机，不进 git，**另存一份到密码管理器** |
-| `data/seed/catalog.yaml` | 初始作品目录（53 个作品）；导入后以数据库为准 |
+| Public site and admin | [Astro](https://astro.build/) 7 on Cloudflare Workers, one Worker for both, on separate hosts |
+| Database | Cloudflare D1, with read replicas for public pages |
+| File storage | Cloudflare R2: originals under `blobs/<SHA-256>`, generated files under `derived/` |
+| Processing | `ra`, a Python program in a Cloudflare Container, started by a Durable Object when there is work |
+| Admin sign-in | Cloudflare Access, plus the site's own member list (table `admins`) |
 
-本机工作区是仓库里的 `workspace/`（已在 `.gitignore` 里排除，不进 git；可用环境变量 `RA_WORKSPACE` 改到别处）：
+```text
+site/                    The Astro project
+  migrations/            D1 schema
+  src/pages/[lang]/      Public pages
+  src/pages/admin/       Admin pages and the API used by ra
+  src/lib/               Server code; src/lib/public/ is the public site's
+  src/processor.ts       The Durable Object that runs the container
+  wrangler.jsonc         Cloudflare configuration
+tools/ra/                Import and processing program (Python, managed with uv)
+  rules/mapping.yaml     Rules that suggest where imported files belong
+  Dockerfile             The container image
+tools/site-check/        Browser checks of the public site (Playwright)
+data/seed/catalog.yaml   Initial catalogue of works
+```
 
-| 目录 | 内容 |
+Some Chinese terms appear throughout the code and its comments:
+
+| Term | Meaning |
 | --- | --- |
-| `backups/` | `npm run db:backup` 导出的线上数据库。只留重要节点：上线初期 `d1-20261015-2045`、合辑整理开始前 `d1-20261102-2207`、迁移 0019 之前 `d1-20261129-0308`、合辑整理完成后 `d1-20261129-0539`，以及之后最近的一两份；改动上线并核对无误后，中间的导出可以删（每一步改动都在修改记录里，可在后台撤销） |
-| `manifest/scan.jsonl` | `ra scan`：合辑每个文件的大小、修改时间、SHA-256 |
-| `manifest/archives/<SHA-256>.json` | `ra extract`：每个包的格式、文件名编码、状态和包内文件清单（含 SHA-256） |
-| `manifest/probe.jsonl` | `ra probe`：音频、视频、图片的规格、内嵌标签与 PCM MD5 |
-| `organize/` | 批量整理的工具包与整理手册 `organize/README.md`：在本地 D1 副本上通过后台自己的接口整理，在线上导出的副本上演练，再把修改记录重放到线上；整理规范、工具、经验和历次整理记录都在手册里 |
-| `wayback/<主机>/<时间戳>/<路径>` | 从 Wayback Machine 下载的存档原件（官网、作者的旧个人站与博客、朋友的页面……），整理网页存档、判重和溯源用 |
-| `live/` | 抓取的在线网页：官网 rigeltheatre.com 2026-11 的现状（`www.rigeltheatre.com/20261128/` 与清单）、乐谱和视频页面 |
-| `analysis/song-relations/` | 乐曲关系研究：规则、证据与结论（`README.md`），旋律相似度数据与工具 |
-| `pixiv/`、`x/` | pixiv 作品与 X 帖子视频的原件 |
+| 整理台 | The desk: the admin page where files are sorted |
+| 合辑 | The original file collection the archive was built from |
+| 名义 | Era: a name or period the composer worked under |
+| 作品 / 版本 | Work (release) / one edition of it |
+| 乐曲 | Song: a composition, with all its recordings |
+| 权属 | Rights: the circle's own, licensed, third-party or unknown |
+| 缺档 | Missing: an edition known to exist but not collected |
+| 整体收藏 | Kept whole: an archive file whose contents are listed but not sorted one by one |
 
-`ra seed` 和 `ra report` 读 `manifest/` 的三份清单。不要删掉它们之后再把 `ra seed` 的结果导入线上：清单不在时文件列表是空的，
-导入后线上所有合辑文件都会被当成"原件已不在"，整理台对它们的删除保护随之失效。
+## Local development
 
-需要时工具还会用到（现在都不在）：`source/Rigel Theatre合辑`（合辑原件，只读；原件在 R2 和 NAS 上，导入新的合辑文件时
-先放到这里，传完即可再删）、`extracted/<SHA-256 前 16 位>/`（`ra extract` 解开的压缩包）、`tmp/`（`ra worker` 的临时目录）、
-`manifest/push-state.json` 与 `push.log`（`ra push` 的进度与记录）。
-
-## 线上（Cloudflare）
-
-| 资源 | 名称 |
-| --- | --- |
-| 域名 | `rigeltheatre.fans`（Cloudflare Registrar，DNS 在同一账号） |
-| Worker | `rigel-archive`：自定义域名 `rigeltheatre.fans`（公开站）、`admin.rigeltheatre.fans`（后台）、`www.rigeltheatre.fans`（转到公开站）；workers.dev 与版本预览网址都已关闭 |
-| D1 | `rigel-archive`（主库 APAC，开启读取副本：公开站就近读取），迁移在 `site/migrations/` |
-| R2 | `rigel-archive-media`（APAC）：原件 `blobs/<SHA-256>`，推流版与预览 `derived/…` |
-| 容器 | `rigel-archive-processor`（standard-4：4 vCPU、12 GiB、20 GB 磁盘，最多 1 个实例），由 Durable Object `Processor` 启停 |
-| 定时任务 | 每 10 分钟：有待处理的工作就唤醒容器；每天 19:17 UTC（日本 4:17）：备份（设置好 B2 后才运行，现在跳过） |
-| Access | 团队 `rigel-archive.cloudflareaccess.com`；应用保护整个 `admin.rigeltheatre.fans`（AUD 填在 `wrangler.jsonc` 的 `ACCESS_AUD`，可逗号分隔填多个）；服务令牌 `ra-worker` 走 Service Auth 策略 |
-| 密钥 | `WORKER_TOKEN`（`wrangler secret put`），与 `cloud.env` 里的 `RA_WORKER_TOKEN` 相同；`MEDIA_KEY`：公开站媒体地址的签名密钥（任意长随机串，见「公开站」）；备份用的 5 个见下文「加密备份」 |
+You need Node.js 22.18 or newer and [uv](https://docs.astral.sh/uv/). Docker is optional.
 
 ```sh
 cd site
-npm run deploy              # 类型检查 + 日文检查 + 构建 + 部署（本机 Docker 构建容器镜像并推送）
-npm run db:migrate:remote   # 有新迁移时先执行
-npm run db:backup           # 把线上数据库导出到工作区 backups/（D1 另有 30 天时间点恢复）
+npm ci
+cp .dev.vars.example .dev.vars    # set WORKER_TOKEN to any long random string
 
 cd ../tools/ra
-uv run ra push              # 把本机原件传到 R2（第三方文件也存，只有已忽略的不传）；中断后重跑会接着传
-uv run ra push --dry-run    # 只看还差多少
-uv run ra worker --once     # 平时不需要：云端容器会做。容器出问题时可在本机代替它处理队列
-uv run ra processor         # 云端容器的状态与各队列数量；wake 立即处理，restart 重启（部署新版本后用），backup 立即备份
+uv run ra seed                    # writes site/.seed/seed.sql from the catalogue
+
+cd ../../site
+npm run db:reset                  # recreates the local D1 database and imports the seed
+npm run dev                       # http://localhost:4321/admin
 ```
 
-`ra push`、`ra worker` 等默认连 `cloud.env` 里的 `RA_SITE`；加 `--site http://localhost:4321` 改连本地开发站。
-导入新的合辑文件：`ra scan` → `ra extract` → `ra probe` → `ra seed` → `npm run db:seed:remote` → `ra push`。
-`db:seed:remote` 与本地一样可以重复执行，不会覆盖人工整理的内容。
+The local admin needs no sign-in. All works start as drafts without files, so the public site at
+http://localhost:4321/en/ stays empty until you publish a work in the admin.
 
-管理组：两道检查——Access 策略里的邮箱能打开登录页，`/admin/team` 名单里的邮箱才能进后台。
-加人时两边都加（组员没有 Cloudflare 账号时，在 Zero Trust 的 Login methods 里启用 One-time PIN）。
-角色：站长（全部）、管理员（全部 + 管理成员与清理存储）、整理员（整理、上传、编辑、撤销）。
-
-## 本地开发
+With Docker running, `npm run dev` also starts the processing container. Without it, process uploads yourself (this
+needs ffmpeg, flac and 7-Zip):
 
 ```sh
 cd tools/ra
-uv run ra scan          # 扫描原件：大小、修改时间、SHA-256（增量，只重算有变化的文件）
-uv run ra extract       # 解开压缩包与 ISO（增量；--retry 重试失败的包）
-uv run ra probe         # 读取音视频与图片规格、PCM MD5（增量）
-uv run ra report        # 查看归类规则覆盖了多少文件
-uv run ra seed          # 生成 site/.seed/seed.sql（作品目录 + 文件 + 包内文件 + 归类建议）
-uv run ra serve         # 只读文件服务 127.0.0.1:4322，供后台预览，另开终端常驻
-uv run ra worker --site http://localhost:4321   # 处理本地站点的上传
-
-cd ../../site
-npm install
-npm run db:reset        # 清空本地 D1，执行迁移并导入种子数据（整理结果也会清掉；之后要重启 npm run dev）
-npm run db:seed         # 或：只导入新文件、刷新机器读取的字段，不动已做的整理
-npm run dev             # http://localhost:4321/admin
-npm test                # 网站的单元测试（ra 的测试：cd tools/ra && uv run --with pytest pytest -q）
+uv run ra worker --site http://localhost:4321
 ```
 
-`db:seed` 可以重复执行：新文件插入，已有文件只刷新大小、SHA-256、规格、PCM MD5 和脚本建议，
-权属、状态、归档位置（作品、版本、文件夹）、整体收藏、备注等人工整理的内容不会被覆盖。
+Pass `--site` whenever you work locally: if `tools/ra/cloud.env` exists, `ra` talks to the deployed site by default.
 
-解压用 7-Zip。Debian 的 7-Zip 没有 RAR 解码器，遇到解不开的 RAR 会自动改用 Windows 上的 Bandizip
-（需要已安装）；两种方式解出的每个文件都会与包内记录的 CRC32 核对。
-RK 自解压包（2002 年前后的 BMS 包）7-Zip 和 Bandizip 都打不开，按设计不运行程序，只保留原件。
-
-本地开发时后台不需要登录；部署后 `/admin` 由 Cloudflare Access 保护，并且只允许 `admins` 表里的邮箱。
-没有设置 `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` 时，线上后台对所有人返回 403。
-本地的 D1 与 R2 按 `wrangler.jsonc` 里的数据库 ID 存放；ID 改变后要 `npm run db:reset`。
-归类规则在 `tools/ra/rules/mapping.yaml`，按顺序匹配，第一条命中的规则生效；建议只是提议，要在整理台确认。
-规则可以建议作品的某个版本（`slot` + `edition`）、文件夹（`folder`，`keep: true` 时带上原来的子文件夹）、
-整体收藏（`seal`）和文件夹的说明文件（`readme`）；包内文件在旁边都有解压副本的压缩包自动建议整体收藏（原始包）。
-改了规则后 `uv run ra seed` 再 `npm run db:seed`（线上 `npm run db:seed:remote`）刷新建议。
-
-## 在云端开发（全新检出）
-
-仓库里只有代码：密钥（`cloud.env`、`backup.env`、`site/.dev.vars`）、本机工作区 `workspace/` 和线上数据都不在仓库里，也不要放进来。
-在 Claude Code 网页版等云端环境，或任何全新检出里：
+### Tests
 
 ```sh
-cd site && npm ci                             # 同时生成 worker-configuration.d.ts
-cp .dev.vars.example .dev.vars                # WORKER_TOKEN 填一个随机字符串
-cd ../tools/ra && uv sync && uv run ra seed   # 没有原件工作区时只导入作品目录（53 个作品，没有文件）
-cd ../../site && npm run db:reset && npm run dev
+cd site
+npx astro check                   # types; stop `npm run dev` first, they share a cache
+npm run check:i18n                # missing translations
+npm test
+
+cd ../tools/ra
+uv run pytest                     # tests that need a missing tool (ffmpeg, flac, 7-Zip, rclone) are skipped
 ```
 
-- 没有 Docker 时 `npm run dev` 自动不启动处理容器，并提示改用 `uv run ra worker --site http://localhost:4321`
-  处理上传（见 `site/astro.config.mjs`）。
-- 检查与测试照常：`npx astro check`、`npm run check:i18n`、`cd tools/ra && uv run pytest`（缺 ffmpeg、metaflac、
-  rclone 的测试自动跳过）。
-- 部署要 Cloudflare API 令牌（环境变量 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`）和 Docker（构建处理容器的镜像）。
-  `wrangler.jsonc` 里有自定义域名，令牌除了账号的 Workers、D1、Containers 编辑权限，还要 `rigeltheatre.fans` 这个区域的
-  Zone 读取与 Workers Routes 编辑权限。没有 Docker 的环境只改代码、跑测试，部署回本机做。
-
-## 处理程序（云端容器）
-
-`src/processor.ts` 里的 Durable Object 管理一个 Cloudflare 容器，容器里运行 `ra container`（镜像由
-`tools/ra/Dockerfile` 构建：Python + ffmpeg + flac + 7-Zip（含 RAR 解码）+ rclone）。
-
-- **何时运行**：上传登记后立即唤醒；另外每 10 分钟检查一次有没有待处理的工作；做完后空闲 10 分钟自动停下
-  （长任务如视频转码、首次备份期间不会被停下）。停着的时候不收费。
-- **怎样连网站**：容器访问 `http://site.internal/admin/api/worker/*`，这些请求不出 Cloudflare，由 Worker 直接交给
-  网站自己的接口并补上 `WORKER_TOKEN`，所以容器里没有网站的密钥，也不经过 Access。
-- **队列**：数据库表 `media_tasks`。每份内容开工前先「认领」，失败隔一小时重试，三次后放弃（`/admin/storage`
-  可一键重试）。所以容器与本机 `ra worker` 同时运行也不会重复处理。中途中断满三次（例如转码时连续遇到部署）
-  的任务每 10 分钟由定时任务标为失败，出现在失败列表里。
-- **视频单独排队**：容器里视频一次一个、在自己的线程里转码（直播录像要一两个小时），音频、图片和新上传照常处理，
-  不必等它；视频的指纹也由这条线用同一份下载来算。`/admin/storage` 的状态栏显示正在转码的视频。
-- **状态**：`/admin/storage`（存储与处理）显示容器状态、各队列数量、失败项；文件页显示该文件的推流版、指纹与同一录音。
-- **部署**：`npm run deploy` 会滚动替换正在运行的容器，进行中的任务（例如长视频转码）会在 20 分钟后重新开始；
-  有长任务在跑时，最好等它完成再部署（`uv run ra processor` 可看当前任务）。
-- **本机调试**：`npm run dev` 时，本机 Docker 会自动构建并运行同一个容器（`wrangler.jsonc` 的 containers 配置），
-  出站拦截也与线上一致。
-
-### 推流版与预览（`ra derive`）
-
-处理程序从原件生成，存在 R2 的 `derived/` 下；原件不变，下载的始终是原件。规则版本号在
-`tools/ra/src/ra/derive.py` 与 `site/src/lib/processing.ts` 两处（测试会比对），提高版本号会让全部文件重新生成。
-
-| 原件 | 生成 |
-| --- | --- |
-| 无损音频（WAV、FLAC、AIFF 等） | 推流 FLAC（与原件逐采样一致：生成后核对 PCM MD5；每 10 秒一个定位点；去掉内嵌图片以加快起播）、AAC 256 kbps、波形；自带定位表的 FLAC 原件直接用原件推流 |
-| 有损音频 | MP3、AAC 直接用原件推流；Vorbis、TwinVQ（VQF）、WMA 等另转 AAC；波形 |
-| 图片 | WebP 240 / 640 / 1600 px（不放大原图）；音频文件里内嵌的封面（`pictures/`）也按图片生成，页面显示预览、不直接送原图 |
-| 视频 | MP4（H.264 + AAC，最高 1080p）：已是浏览器能播的 H.264 就只换封装，否则转码；封面帧 WebP |
-
-解码后音频相同的文件（如 WAV 与 FLAC）共用一套推流文件。短于 30 秒且没有归入作品的音频（多为 BMS 键音）不生成。
-后台的播放器按浏览器支持依次选推流 FLAC → AAC → 原件；在 Chrome、Firefox、WebKit（Safari 的内核）里测试过播放与拖动进度。
-
-### 声学指纹（`ra fingerprint`）
-
-用 Chromaprint（ffmpeg 自带，与 fpcalc 相同算法）给每个音频（和视频的音轨）算整首的指纹，再两两比对：
-先按指纹值的高、低 16 位建索引，投票找出在同一时间偏移上有大量相同值的候选，再逐秒比较相同位数的比例，
-取连续匹配的片段。能找出不同编码或母带的同一录音、剪辑版，以及整张抓轨、合辑、游戏原声、PV 里的一段。
-结果存在 `acoustic_matches`，用于：乐曲页的合并候选与「还没挂到曲目的同一录音」、作品页的「自动对应」、
-文件页的「同一录音」、整理台的「同一录音」筛选（可只看与社团自有文件是同一录音的第三方文件）。
+To run every `ra` test, use the container image, from the repository root:
 
 ```sh
-uv run ra fingerprint --match-only   # 调整比对参数后，用已有指纹重新比对全部文件（约 2 分钟）
-```
-
-判定规则（`tools/ra/src/ra/fingerprint.py`，按全部指纹的候选配对逐类核对后定下），满足任一条就算同一录音：
-
-- 连续一致 30 秒以上，或覆盖短文件一半以上且一致度 ≥ 0.85；
-- 对齐后的整个重叠部分：重叠 60 秒以上、占短文件 80% 以上，平均一致度 ≥ 0.70，且每 5 秒一段里最差的一成也 ≥ 0.62。
-  安静或起伏大的曲子换了混音或母带后整首只中等程度一致，连续片段总被低谷打断（如 RTCD-002 Early Winter 的 CD 与
-  Bandcamp 版），靠这一条认出。
-
-一致度低于 0.8 的配对要人看一眼：节奏与和声相近的舞曲之间偶尔也会一致 30 秒以上；低于第二条线时开始出现节拍相同的
-无关舞曲，一分钟以内的短文件也常偶然达到。
-
-### 加密备份（`ra backup`）
-
-**现状：代码与容器已就绪，B2 尚未开通**，定时任务每晚跳过。开通前数据库只有 Cloudflare 这一份
-（D1 的 30 天时间点恢复也在同一账号里），请不时运行 `npm run db:backup` 导出到本机工作区。
-开通时顺带要做：只为备份唤醒的容器，备份完且队列为空就立即停下，不再空等 10 分钟（12 GiB 内存按运行时间计费，
-每晚空等约合 $0.5/月）。费用估算：B2 存储约 $0.57/月（90.5 GB 原件，$6.95/TB/月，前 10 GB 免费；读写与恢复下载免费）。
-
-每晚把全部原件（`blobs/`）和数据库的 SQL 导出备份到 Backblaze B2。用 rclone 的 crypt：文件名和内容在
-上传前加密，B2 上只有密文。原件只增不删（网站上清理掉的内容在备份里仍然保留）；每次结束时从 B2
-随机读回 3 个原件核对 SHA-256。结果显示在 `/admin/storage`，也可以在那里「立即备份」。
-
-设置（一次）：
-
-1. 在 Backblaze 建私有存储桶和只能访问该桶的 Application Key，填进 `tools/ra/backup.env`
-   （`B2_KEY_ID`、`B2_APP_KEY`、`B2_BUCKET`；加密口令 `BACKUP_CRYPT_PASSWORD`、`BACKUP_CRYPT_SALT` 已生成好）。
-2. `cd site && npm run secrets:backup`：把这 5 项设为 Worker 的密钥（不会显示在屏幕上）。
-3. **把 `backup.env` 整个存进密码管理器**：两个加密口令丢失后，备份无法解密。
-
-恢复（需要 rclone 和 `backup.env`）：
-
-```sh
-set -a; . tools/ra/backup.env; set +a
-export RCLONE_CONFIG_B2_TYPE=b2 RCLONE_CONFIG_B2_ACCOUNT="$B2_KEY_ID" RCLONE_CONFIG_B2_KEY="$B2_APP_KEY"
-export RCLONE_CONFIG_VAULT_TYPE=crypt RCLONE_CONFIG_VAULT_REMOTE="b2:$B2_BUCKET/rigel-archive"
-export RCLONE_CONFIG_VAULT_PASSWORD="$(rclone obscure "$BACKUP_CRYPT_PASSWORD")"
-export RCLONE_CONFIG_VAULT_PASSWORD2="$(rclone obscure "$BACKUP_CRYPT_SALT")"
-rclone ls vault:db                        # 数据库导出，按日期
-rclone copy vault:db/2026/<某天>.sql.gz .   # 取回一份导出
-gunzip <某天>.sql.gz && npx wrangler d1 execute <新数据库> --remote --file <某天>.sql
-rclone copy vault:blobs ./blobs           # 取回全部原件（文件名就是 SHA-256，可逐个核对）
-```
-
-## 公开站
-
-设计见设计文档的标签页「公开站方案」和设计画布 https://claude.ai/artifact/RYaPcD3tRSot6BBq7fk8Rk 的「最终版 · 完整页面」
-（2026-12 改版「夜色」）。每个页面有中、日、英三个网址（`/zh/…`、`/ja/…`、`/en/…`，`lib/public/paths.ts`），打开 `/`
-时按上次选的语言（cookie），否则按浏览器语言。页面在 `site/src/pages/[lang]/`：
-
-| 页面 | 网址（省略语言） | 文件 |
-| --- | --- | --- |
-| 首页 | `/` | `index.astro`：最新作品与叠放的封面、继续收听、置顶公告、近况、最新收录、从这里开始听、名义 |
-| 作品库 | `/works/` | `works/index.astro`：按年份平铺或列表（`?view=list`），按形式、名义、系列、年份、可播放筛选 |
-| 作品页 | `/works/{id}/`（`?edition=`） | `works/[id].astro` + `components/ReleaseView.astro`：版本菜单、介绍、曲目、附件、本站备注、链接、同年作品 |
-| 版本对照 | `/works/{id}/editions/` | `works/[id]/editions.astro`：各版本卡片与「曲目 × 版本」时长表 |
-| 乐曲索引 / 乐曲页 | `/songs/`、`/songs/{id}/` | `songs/index.astro`、`songs/[id].astro`：全部录音、录音时间线、串烧、相关乐曲 |
-| 年表 | `/timeline/` | `timeline.astro`：自动条目（发行、活动）+ 后台手写的条目，可只看重点 |
-| 名义 / 系列 | `/eras/{id}/`、`/series/{slug}/` | `eras/[id].astro`、`series/[slug].astro`：整组播放走 `/api/queue` |
-| 音游收录 | `/games/` | `games.astro` |
-| 资料库 | `/archive/`（`?kind=`） | `archive/index.astro`：网页存档、视频、MIDI、BMS、乐谱；分类见下文 |
-| 官网博物馆 | `/archive/web/`、`/archive/web/{edition}/` | 旧网站存档在沙箱框架里只读浏览；文件由 `pages/museum/[edition]/[...path].ts` 按原路径提供（CSP sandbox，脚本不运行） |
-| 搜索 | `/search?q=` | `search.astro` + `lib/public/search.ts`：乐曲、录音、作品、资料，忽略大小写和变音符号（`fold.ts`） |
-| 关于 | `/about/` | `about.astro`：文字与更新记录在后台改 |
-
-旧地址 `?view=compare`、`/works/?view=timeline` 301 到版本对照与年表（`lib/public/query.ts` 的 `moved()`）。
-`sitemap.xml` 列出各页、名义、系列和已发布作品的三语网址；乐曲页靠作品页与索引找到。
-
-**外观**
-- 外框 `layouts/Site.astro`：页头（站标、五个栏目、搜索框、语言、配色菜单）、手机菜单、页脚、播放器。Astro 的 `ClientRouter`
-  页内换页，播放器用 `transition:persist` 保留，所以页面脚本都在 `astro:page-load` 里重新挂上。
-- 样式 `styles/site.css`：开头是颜色与字体变量，三套配色——夜蓝（默认）、墨黑（`data-theme="ink"`）、晨曦（`"dawn"`），
-  访客的选择记在 `localStorage` 的 `rigel.site.theme`，`Site.astro` 开头的脚本在画出前套用；之后是各页共用的部件
-  （`.wrap`、`.pg-head`、`.sec-title`、表格 `.tl`、筛选按钮 `.fc`、`.btn`、`.chips`、`.tools`、`.scroll-x`、弹层 `.lightbox` 等）。
-  页面自己的样式写在页面里（scoped）。断点 900 px（平板）、560 px（手机）；`[hidden]` 一律不显示。新样式用变量，不写死颜色。
-- 星座（`components/site/Sky.astro`，SVG 在 `assets/sky/`，星位来自 d3-celestial / Hipparcos）：每页一个，正文背后渐隐；
-  手机与平板上按各星座的 `fit` 缩小移到右上角或标题旁。作品叠放 `Fan.astro`，封面 `Cover.astro`、`WorkCard.astro`，
-  线条图标 `Icon.astro`。
-- 字体自行托管在 `public/fonts/`（大陆打不开 Google Fonts）：Cormorant Garamond、Manrope、IBM Plex Mono、思源宋体（Noto Serif
-  SC / JP），按 unicode-range 切片，页面只下载用到的字；`fonts.css` 列出全部切片，许可在 `LICENSES.txt`。加字重时用 Chrome 的
-  User-Agent 向 `fonts.googleapis.com/css2` 要 CSS，下载每个切片、按内容命名，改写 `fonts.css` 里的地址。`public/_headers`
-  让字体文件缓存一年。
-- 图标：`public/` 的 favicon、apple-touch-icon、`icon-*.png`、`admin-favicon.*` 原样取自站长提供的图标包（仓库根目录 `icons-v2/`，
-  不进 git）；`site.webmanifest` 是本站自己写的；页头页脚的标志是 `components/site/BrandMark.astro` 里内联的 SVG，换图标包时手动更新。
-
-**播放器**（`components/Player.astro`，逻辑在 `scripts/player.ts`）
-- 页面用属性提供曲目：`[data-queue]` 里的 `[data-track]` 行、`[data-play]`、`[data-play-all="#列表"]`（`data-order="shuffle"`
-  随机）、`[data-play-url="/api/queue?…"]`（名义、系列、乐曲、作品库当前筛选，列表不放进页面）、`[data-play-random]`、
-  首页继续收听的 `[data-resume]`。说明在 `Player.astro` 开头。
-- 本机记录：`rigel.player`（队列、位置、随机与循环、所选音质）、`rigel.player.recent`（换掉的列表，各记停下的位置，最多 4 个；首页「继续收听」连同正在播放的最多显示 3 个）。
-- 音质：默认无损推流，菜单可改原件或省流；网络跟不上无损（一分钟内累计卡住 6 秒）时本次访问自动改播省流，访客选过就不再自动切换。
-  地址过期或加载失败时向 `/api/play` 要新地址，从原位置接着播。
-- 正在播放（`scripts/now-playing.ts`）：点播放条封面打开，返回键、Esc 关闭；详情、歌词和波形一次从 `/api/track` 取。
-- 接口：`/api/play`、`/api/queue`、`/api/random`（每种语言缓存 4 份随机队列，各 1 分钟）、`/api/track`，都带 `?lang=`
-  （没有时按 Accept-Language，`apiLang()`），出错时 `no-store`。
-- 弹层 `scripts/lightbox.ts`：附件与资料库里 `a[data-view]` 的图片、文本（自动识别 UTF-8 / UTF-16 / Shift_JIS）、视频；
-  `scripts/scroll-spy.ts`：年表的年份和关于页目录随滚动标出当前位置（`nav[data-spy]`）。
-
-**数据与规则**
-- **地址**（`lib/hosts.ts`，`wrangler.jsonc` 的 `PUBLIC_HOST` / `ADMIN_HOST`）：公开站在 `rigeltheatre.fans`，后台在
-  `admin.rigeltheatre.fans`（那里的其他网址转到公开站），公开站域名上的 `/admin` 是 404；`www` 与 `http://` 转到
-  `https://rigeltheatre.fans`。其他主机（本地开发、容器访问的 `site.internal`）两边都提供。公开页的响应都带
-  `x-frame-options`、`referrer-policy`、`nosniff` 与 HSTS（`middleware.ts` 的 `publicHeaders`）。
-- **就近读取**：公开页、`/api/*`、媒体地址的检查用 `publicDb()`（`lib/db.ts`，D1 Sessions API），从离访客最近的数据库副本读取；
-  副本可能比后台刚保存的改动晚一点点。写入照常进主库。
-- **公开规则**集中在 `lib/public/rules.ts`：作品要改为「已发布」才出现；版本只列已收录与部分缺档；文件按权属——
-  社团自有、已获授权的可看可听，第三方只列条目，**权属未定的不显示**（检查清单「已发布的作品里有权属未定的文件」列出）。
-  作品页、乐曲、搜索等的查询在 `lib/public/catalog.ts`，作品页的数据在 `lib/release-view.ts`（与后台「预览公开页」共用）。
-- **媒体地址**（`lib/public/media.ts`，`pages/media/[...path].ts`）：页面给出的地址都带签名，别的地址一律 404。图片预览与封面是
-  长期地址；声音、视频、文字是 2 小时内有效的地址。带其他网站 Referer 的请求返回 403。签名密钥是 `MEDIA_KEY`：线上
-  `wrangler secret put MEDIA_KEY`（`python3 -c "import secrets; print(secrets.token_urlsafe(32))"`），本地开发没有设置时用
-  固定的开发密钥。线上没有这个密钥时页面照常显示，但没有可播放、可查看的内容。换密钥会让所有旧地址失效。
-- **缓存**（`lib/public/cache.ts`）：页面按「网址 + 目录版本 + 构建」存进 Workers 缓存；后台每次保存让目录版本加一
-  （`meta.public_version`），所以改动立即可见。10 分钟内算新鲜；之后 1 小时内的访问先拿到缓存里的页面，同时在后台重新生成。
-  浏览器每次都重新确认（`max-age=0`）。图片（长期地址，25 MB 以内）在检查地址之后按存储键存进同一缓存；声音与视频直接从 R2 读。
-  Cache API 按 Cloudflare 数据中心分别缓存，只在正式域名上起作用，本地开发不缓存。
-  网址里带页面不读的参数时，先 301 到去掉它们的网址（`lib/public/query.ts`，不读数据库），加参数绕不过缓存；
-  **页面新读一个参数时要登记在 `query.ts`**，否则会被去掉。
-- **限流**：Cloudflare 规则对 `/admin` 以外的路径每个 IP 每 10 秒超过 200 次就返回 429、封 10 秒；自己批量检查线上时要放慢（见「测试」）。
-- **界面文字**：代码里写中文，日文在 `i18n-ja.ts`，英文在 `lib/i18n-en.ts`（只需公开站用到的文字）；`npm run check:i18n`
-  同时检查公开站文字缺不缺英文、有没有不再使用的条目。英文可按数字选词：`{n} {n:track|tracks}`。
-- **站点信息**：站名、官网链接、是否禁止搜索引擎收录在 `lib/site.ts`；`robots.txt` 跟着它（允许收录时只挡 `/api/` 和声音、视频地址，
-  后台域名一律禁止）。官方账号、联系邮箱、关于页的文字与更新记录在后台改，`site.ts` 和 `lib/site-settings.ts` 里的是默认值。
-- **公开站内容**（`/admin/site`，`lib/site-content.ts`、`lib/site-settings.ts`，迁移 0021、0022）：近况（作者帖子，X 的只填链接，
-  正文由 oEmbed 或 api.fxtwitter.com 取）、置顶公告、年表（自动条目可标重点、隐藏、改写，「恢复为自动条目」撤销；本站条目可增删）、
-  资料库、名义（年份、各语言名称与介绍、顺序）、站点信息。都经 ChangeSet 保存，可在修改记录里撤销。
-- **资料库分类**（`files.archive`，迁移 0022；`lib/public/archive.ts`）：没设时按文件类型自动归类（网页、视频、MIDI、BMS；
-  「用途」为 score 的归乐谱）；设了就按设的，`none` 不列入。在公开站内容的「资料库」、文件页、整理台和版本页「文件」的右键菜单
-  （「资料库分类…」，可多选）里设。官网博物馆只列形式为「网页」的作品的版本。
-- 本地查看：在后台把作品改为「已发布」，打开 http://localhost:4321/zh/ 。
-
-## 界面语言
-
-后台文字在代码里写中文，日文在 `site/src/lib/i18n-ja.ts`；`npm run check:i18n`（部署时自动执行）列出还没有日文的文字，
-缺一条部署就不会继续。每位成员的语言存在 `admins.lang`（空 = 跟随浏览器），左下角按钮随时切换。
-修改记录的摘要按「文字 + 参数」保存，所以中日两种界面都能读到各自语言的记录。只剩旧修改记录在用的文字登记在
-`site/src/lib/i18n-data.ts`，检查时不算「未使用」。
-
-**夜间模式**：左下角「浅色 / 夜间 / 自动」，默认「自动」跟随系统设置，侧栏也跟着变；选择只保存在当前浏览器（`localStorage` 的 `rigel.theme`）。
-颜色全部是 `site/src/styles/admin.css` 开头的变量，浅色一套、夜间一套；新样式请用这些变量，不要写死颜色。
-
-**收起侧栏**：左上角的按钮（或 `\` 键）把导航收成一列图标（`rigel.nav`）。整理台的左栏、右栏用顶栏两端的按钮或 `[`、`]`
-隐藏（`rigel.deskSide` / `rigel.deskInsp`），拖动栏与中间之间的空隙调宽度、双击恢复（`rigel.deskSideW` / `rigel.deskInspW`）。
-这些都只记在当前浏览器，由 `layouts/Admin.astro` 开头的脚本在页面画出前套用，不会闪一下。
-
-## 上传、删除与存储
-
-- **上传**（`/admin/upload`）：像网盘一样按原样保存，没有可勾选的项：子文件夹结构照旧，
-  压缩包整体收藏（不解开到整理台），内容与已有文件相同也照样加一条记录（存储里已有的内容不再传，即「秒传」）。
-  浏览器先算 SHA-256；50 MB 以上分块上传。没选位置的文件进入整理台「未归档」的「后台上传/日期 时间/…」目录；
-  选了位置（版本页「上传到本版…」会预先选好）就连同子文件夹直接放进那里，那里已有同名文件时新文件得到
-  「名字 (2).扩展名」的显示名（`download_name`）。一次上传是一条修改记录，可以整批撤销。只有系统生成的文件
-  （`Thumbs.db`、`.DS_Store`、`__MACOSX/` 等）会跳过。上传中位置和备注不能改；离开页面前若还有没传的文件会先询问。
-- **处理**：处理程序（云端容器）取新上传的内容，下载后核对 SHA-256（分块上传只能事后核对），读取规格；
-  压缩包（zip、rar、7z、lzh、iso，及 7-Zip 能打开的自解压包）用与 `ra extract` 相同的代码读出包内文件，
-  包内文件存入 R2、记在包下（整体收藏：只在文件页列出清单，不进整理台；「展开」后才逐个整理。与上传同属
-  一条修改记录，撤销上传会一并撤销）。上传的 `.exe` 也预先标为整体收藏（不是压缩包时这个标记不显示）。
-  随后生成推流版与预览、算声学指纹。容器里的 7-Zip 带 RAR 解码器，RAR 包也能在云端解开。进度见 `/admin/storage`。
-  同一份内容只检查一次：之后再上传同样的内容，新文件直接沿用已有的检查结果（`lib/processing.ts`
-  adoptCheckStatements，上传时和每 10 分钟的定时任务各做一次）；持有结果的上传都被删掉时，这份内容会重新检查。
-- **断点续传**：浏览器记得已传的分块，失败或刷新后重新选择同一文件会接着传。
-- **上传新版本**：文件页「上传新版本」，新文件接替旧文件的位置、曲目与权属，旧文件留作旧版本。
-- **补传内容**：只有记录、存储里没有内容的文件（合辑导入时没传上来的），文件页显示「补传内容」而不是「上传新版本」：
-  选同一个原文件，浏览器算 SHA-256，必须与记录完全一致才存（`/admin/api/upload/restore`，整份文件由 R2 按 SHA-256
-  核对，分块上传的由浏览器算），然后这份内容的所有记录都得到 `blob_key`（机器列，不进修改记录，同 `ra push`）。
-  上传页登记文件时也会顺带补上同一内容的其他缺内容记录。
-- **删除**：只删记录，source 里的原件从不改动。后台上传的文件随时可删；合辑文件只有在最近一次导入
-  （`ra seed`）时原件已不在 source 里才能删，否则只能「忽略」。已发布的文件要先改状态。压缩包连同包内文件一起删。
-  删除可在修改记录里撤销。撤销旧的修改记录时，后来删掉的表和列（`release_slots`、`folders.extras` / `color`、
-  `edition_tracks.title`）自动跳过（`lib/changes.ts` 的 `RETIRED` / `RETIRED_TABLES`）；删表或删列时要登记在那里。
-- **存储与处理页**（`/admin/storage`）面向全组：只写状态和该做什么，不写开发命令。列出还没有内容的文件（合辑导入后
-  未补传的）、读取内嵌标签失败的文件和处理失败的任务。读取内嵌标签时存储临时出错（R2 报错）不记成读取失败，
-  下次自动重读（`lib/embedded.ts` StorageHiccup）。
-- **存储清理**（`/admin/storage`）：没有任何文件引用的内容保留 `STORAGE_GRACE_DAYS`（默认 30）天后才能清理；
-  清理后，对应的删除不能再撤销；由它生成的推流版、预览与指纹一并删除（备份里的原件仍保留）。
-
-本地的存储是模拟的（`site/.wrangler/state/v3/r2`，在 WSL 磁盘上），`db:reset` 不会清空它。
-
-## 整理台：文件夹、智能文件夹与整体收藏
-
-后台首页（`/admin`，**概览**）最上面是**留言板**（表 `notes`，迁移 0018，`lib/notes.ts`）：管理组互相留言（急需整理的、先别动的、
-还没做好的功能……），任何成员都能发布、编辑、置顶、删除任何一条（删除前确认，不能恢复），显示作者和最后修改者，时间按读者所在时区；
-置顶的和最新 6 条直接显示，更早的折叠。下面汇总整理进度、待处理的事（可按建议归档的文件、缺档的版本、重复内容、原件已不存在、处理失败、
-检查清单里有问题的项）和最近的修改，每项都链到处理它的页面。任何页面按 **`Ctrl+K`**（⌘K）可以按名称或编号跳到页面、作品、
-版本、乐曲、文件夹或文件（忽略大小写、全半角和变音符号，「aventyr」能找到「Äventyr」）。
-
-整理台（`/admin/inbox`）是一个资源管理器式的三栏页面（参考 Eagle，方案见设计文档「整理台改版方案」）：
-左栏选位置，中间是当前文件夹的内容（子文件夹在前，文件在后，可切换列表 / 网格），右栏是检查器
-（选中一个文件时显示预览、位置、规则建议、权利和备注；多个时可一起改；什么都没选时显示当前文件夹或列表）。
-
-- **一棵文件夹树**（`folders`，迁移 0007）：名义、作品、版本都是带类型的文件夹，管理组自建的是普通文件夹，
-  操作完全一样。作品必须在某个名义里（中间可以隔普通文件夹分组），版本只在作品的下一层，作品不能套作品。
-  文件只记所在文件夹（`files.folder_id`），所属作品、版本（`release_id`、`edition_id`、`slot`）由文件夹推出并随移动更新，
-  公开站、下载和处理程序照旧读这几列。普通文件夹不存所属作品：移动一个大文件夹只改一行。
-- **文件夹操作**（右键菜单、行末 `⋯`、快捷键、拖放都可以）：新建（`Ctrl+Shift+N`；先在它将出现的位置输入名字再建，
-  一条修改记录）、批量新建（一行一个，`a/b` 表示嵌套）、重命名（`F2`；作品改的是标题（不含编号），版本改的是名称（不含类型））、移动（拖到别的文件夹上，或「移动到…」）、调整顺序（拖到两个文件夹之间、
-  `Ctrl+[` / `Ctrl+]`）、合并（移到有同名文件夹的地方时询问，或「合并到…」）、删除（里面的文件退回未归档，文件不删；
-  删除名义、作品或版本的文件夹会连同它们的资料一起删除，所以一律先确认，并列出会删掉什么）、
-  设为名义 / 作品 / 版本或改回普通文件夹、快速访问。每一步都是一条修改记录，提示条上的「撤销」或 `Ctrl+Z` 可撤销，
-  整个整理台一次按建议归档（约 4500 个文件、64 个整体收藏的包）与撤销各几秒。一次按建议归档超过 20 个文件（或勾了
-  「改为当前列表全部」）时，先列出会做什么（放入多少、整体收藏多少包、新建哪些版本和多少文件夹、主要去向、跳过多少）再确认。
-- **操作排队**：一个操作还在进行时按下的键不会丢，会等它完成后接着执行（提示「等上一个操作完成后继续…」）；页面只在最后一个
-  操作后刷新。勾选分组或「全部」的复选框后，快捷键照常可用。
-- **只取需要的部分**：在整理台里切换文件夹或列表时，只取中间的列表和右栏（约 30 KB），左栏的计数和文件夹树不变；
-  做了操作之后才连左栏一起刷新。「按来源浏览」只列出通往当前目录的路径，展开一个目录时再取它的下一层。
-- **文件操作**：单击选中，`Ctrl` / `Shift` 多选，空白处拖框选；拖到左侧文件夹上即移动；`M` 移动到…，`Delete` 删除
-  （上传的文件进回收站）或忽略（合辑原件还在的文件），`Ctrl+X` / `Ctrl+V` 剪切粘贴，`Ctrl+Z` 撤销，空格预览，`Enter` 打开，
-  `Backspace` 上一级，`?` 快捷键表。按建议归档、忽略、设权利、标为重复、放到最近的位置只在右键菜单和底部操作栏里：
-  单个字母键不改动文件（免得误按）。底部操作栏只显示
-  对所选内容有效的按钮（有建议时才有「按建议归档」，只选了文件夹时没有「忽略」）。
-  「改为当前列表全部 N 个文件」让操作作用于整个列表；删除或忽略、忽略、退回未归档、标为重复、改权属一次超过 20 个文件
-  （或勾了「全部」、拖了原始文件夹）时先确认。提示条只说做了什么（修改记录里的摘要去掉「整理台：」），有文件被跳过时
-  说明原因；删除普通文件夹时说明里面的文件退回了「未归档」。全站统一用「未归档 / 已归档」「权属（社团自有 / 第三方 /
-  已获授权 / 未定）」这几个词。
-- **文件改名**：选中一个文件按 `F2` 就地改（扩展名不变），选中多个按 `F2` 批量改名（替换文字、模板 `{name}` / `{n}`、
-  恢复原文件名，改之前先列出新名字）。改的是 `files.download_name`，即整理台显示和下载用的名字；原文件名（`name`）不变，
-  按来源浏览、`ra seed` 下次导入都照旧按原名对应。同一文件夹里不能出现同名文件；文件页也可以改。
-- **标签与封面**：选中音频按 `E`（或右键「编辑标签与封面…」、检查器里的按钮）打开这首的三栏标签（标签｜文件原值｜新值），
-  和版本页是同一套数据；文件还没对应到曲目表的一行时，可以在这里为它新建一行。右键图片「设为封面」、右键音频
-  「用它自带的封面作本版封面」：用作本版全部曲目的封面（没有曲目表的版本用作版本封面）。列表、网格和检查器里，
-  音频显示它自带的封面。版本文件夹里的文件夹都是普通文件夹，要不要建、建哪些由整理者决定。
-- **左栏的固定入口**：全部、未归档、可按建议归档（建议把握度 ≥ 50%、批量「按建议归档」处理的就是这些，按建议的作品分组）、
-  已忽略、回收站（30 天内删除的文件，
-  「恢复」即撤销那次删除）；
-  **快速访问**（每人一份，拖进来或右键加入，可拖动排序）；**智能文件夹**（全组共享的条件列表：文件名、原始路径、类型、大小、
-  时长、权利、状态、来源、规则建议、所在文件夹等，「全部满足」或「任一满足」），以及预设：把握度高 / 低的建议、
-  建议整体收藏的包、整体收藏的包、疑似重复（逐组处理仍在 `/admin/duplicates`）、同一录音、第三方、权利未知、最近上传、
-  原件已不存在、音频没有对应曲目、曲名与曲目条目不一致（整理版下载写入的标题——版本页标签里的、没改过就是文件自带的——
-  与作品页的曲目条目不同）、目录名与格式不符、有问题的版本（树上的版本旁也有「!」）；
-  最后是**按来源浏览**：合辑与上传时的原始目录，每个节点显示「待整理 / 总数」。
-- **整体收藏**：压缩包或光盘镜像可以「整体收藏」：包内文件（任意层）记下 `sealed_in`，从整理台、统计和处理队列里
-  消失，只在包的文件页列出清单；随时可以展开。包内已有文件归档时不能收起（先退回未归档）。
-- 旧链接（`?state=`、`?tree=source&dir=`、`?loc=rel:…` / `ed:…`）照旧可用；`/admin/checks` 仍列出全部检查项（概览里有入口）。
-- **重复内容**（`/admin/duplicates`）：按去掉重复后能省下的空间排序；全部副本都在同一个压缩包里的组（如游戏的语言文件）
-  默认不列出，可以勾选显示；一组超过 7 份时先折叠。
-- **导入**：`ra seed` 只新建目录里有、数据库里没有的作品；在后台删掉（或改回普通文件夹）的作品不会被补回来，
-  新作品自动得到自己的文件夹。
-
-## 作品、版本、曲目与乐曲
-
-- **作品形式**（专辑、单曲、网络发表 …；`/admin/types` 上半部分，表 `release_forms`，迁移 0010）：可新增、改名（中 / 日 / 英）、
-  拖动排序、删除（有作品在用的不能删），作品页和整理台「设为作品」的形式下拉里也能直接「＋ 新形式…」。作品列表可按形式筛选。
-  形式存在 `releases.form`；旧列 `releases.kind` 受建表时的约束只能是原来 6 种之一，保留为最接近的原有形式（新增的形式记为
-  `other`）。D1 上重建 `releases` 会让引用它的表按 ON DELETE CASCADE 被清空，所以没有重建。`ra seed` 新加的作品按目录里的
-  `kind` 设形式。
-- **版本**（`editions`）：作品下的具体发行或来源（初版 CD 抓轨、第 2 版、Bandcamp、扫图集 …），由整理者在作品页手动新建、
-  命名，数量不限，也可以没有曲目（只有信息和文件的「图片」「PV」版本）。每个版本有一个**版本类型**、编号、发行日、
-  状态（知道存在、还没收到的建为「缺档」：只出现在后台和缺档看板）、来源和 MusicBrainz / Bandcamp 链接，以及和作品不同时才填的
-  首发活动（如第 2 版在另一届 M3 首发）。
-  版本不自带任何子文件夹：新建版本、按建议归档（只建规则写明的文件夹）、上传封面、取回在线封面都放在版本自己的文件夹里，
-  之后由整理者按需要分文件夹。
-- **版本类型**（`/admin/types`，表 `slot_types`，迁移 0008）：可新增、改名（中 / 日 / 英）、拖动排序、删除，设置是否在缺档看板
-  列出；只用来给版本分类和排序。原来的 7 种保留内部 ID（导入规则用），有版本或待确认的建议在用的类型不能删除；
-  建议里的类型已删除时，按建议确认会跳过那些文件并说明。
-- **缺档看板**（`/admin/missing`，从作品列表的「⋯」和概览的待处理进入）：列出缺档、部分缺档、待确认的版本（可按类型筛选），
-  以及还没有任何已收录版本的作品。
-- **作品页**：顶部是封面、标题和「发布到公开站 / 改回草稿」按钮，下面分「版本」（版本卡片，「＋ 新建版本」在对话框里填）、
-  「信息」（标题与三种语言的译名、形式、名义、系列、发行日期、首发活动、编号、介绍与译文、链接，一次保存；下载用的艺术家、
-  曲数、别名、管理备注收在「更多」里）、「曲目条目」和「版本对照」。旧的「读音」「价格」两栏没有任何地方用到，已从表单拿掉
-  （数据库里的值不动）。
-- **字段公不公开**：后台每个填写的字段下面都写着「公开：在公开站的哪里」或「不公开」（`components/Where.astro`；标签编辑器里是标签名旁的
-  「公开」，`scripts/edition.ts` 的 `SHOWN_AT`）。新增字段、或改了公开页的显示位置时，这些说明要跟着改。
-- **链接**（`releases.links`，`lib/links.ts`）：每行「名称 网址 说明」，按填写的顺序显示，同一平台可以有多条；说明可不填，译文用 `|` 隔开
-  （中文 | 日文 | 英文）。存成 JSON 列表；2026-12 以前存的是「名称 → 网址」的对象，读的时候两种都认（撤销旧改动会变回去），没改过的不重写。
-- **首发活动与年表**：年表的「活动」由作品和版本的「首发活动」生成，名称完全一致的合为一条（输入时列出已有的名称）；版本的写成「再版：作品 第 2 版」，
-  同一版的几种格式只算一次（`lib/public/reissues.ts`）。
-- **曲目**：作品的曲目条目（`tracks`）是各版本出现过的每一首；每个版本有自己的曲目顺序（`edition_tracks`），这一版的
-  曲名就是这一行的「标题」标签（没有单独的曲名列）。版本页「从音频文件生成」：
-  同曲号或同音频的文件（如 FLAC 与 WAV）为一行，先按同一音频或同一录音（声学指纹）对到已有条目，再按标题；
-  「按曲号、标题和时长自动对应」补齐还没对应的音频。
-- **版本对照**（作品页）：行是曲目条目，列是版本；`=` 同一音频、`≈` 同一母带、`△` 重新混音或母带、`◐` 部分相同
-  （带比例）、`≠` 不同录音、`+` 新增，依据 PCM MD5 与声学指纹；听起来是同一录音的不同条目会提示合并。
-- **版本页**（参考 MusicBrainz Picard / Mp3tag）：分「标签与曲目」「文件」「公开设置」「版本资料」四个标签（没有曲目的版本没有第一个），
-  保存后回到原来的标签。
-  - **版本信息**：各曲目共同的标签（专辑、专辑艺术家、日期、厂牌、编号……），改一处就是改全部曲目；各曲目的值不同时显示
-    「‹ 保持不变 · 15 首中 2 种值 ›」（不动就各自保持）。勾选曲目后只改所选的。常用标签即使为空也显示，其余的「＋ 添加标签」；
-    「显示哪些标签…」是全组共用的显示列表。标签名用 Picard 的内部名（约 80 种，含演奏者:乐器、MusicBrainz ID、ReplayGain）。
-    MusicBrainz ID、排序名、发行类型等技术性标签收在「更多标签」里（有在线建议或未保存的改动时自动展开）。
-  - **封面**：默认用每首曲目自带的封面，各首不同时并排显示；「更换封面…」从本版图片（任意文件夹里的）、曲目自带的封面或上传中选，
-    用于全部或所选曲目，替换正面封面或追加一张。上传的图片放在本版根目录。
-  - **版本资料**：类型、名称、状态、声明曲数、编号、发行日、首发活动、来源、外部链接、备注、是否默认版本——只在本站使用，不写入文件；
-    备注分两栏（迁移 0023）：「公开备注」（`editions.note`，中文，另有日文、英文译文，存在 `translations`；没有译文的语言显示中文并标明）给访客看，
-    「管理备注」（`editions.admin_note`）只在后台。文件的获取途径、内部路径、整理经过只写在管理备注里；
-    删除版本也在这里。旧的「源于」没有任何地方用到，已从表单拿掉（`editions.based_on` 的值不动）。
-  - **曲目列表**：列可以自选、格子直接改、拖动排序（即音轨号）；点 ▸ 打开这一首的三栏面板（标签｜文件原值｜新值，
-    绿 = 新增、黄 = 改动、红 = 删除，可逐个或整首「恢复为文件原值」）。改动先暂存，「保存」后是修改记录里的一条。
-    歌词（`lyrics` 标签，公开站「正在播放」显示）在面板里是多行文本框（「＋ 歌词」），带 `[mm:ss.xx]` 时间的 LRC 会随播放滚动；
-    歌词属于各首，不出现在版本信息里。
-  - **查找元数据**：右侧面板列出 MusicBrainz 候选（按编号、曲数、每首时长、标题排序）和作品的 Bandcamp 页，也可贴链接；
-    「对比」后差异直接标在版本信息和曲目列表里（旧值划掉、新值标绿），逐项 ✓ / ✕ 或「全部应用」，曲目按顺序与时长自动对应，
-    可在「对应在线」一列改；在线封面存进本版根目录。作品页「从 MusicBrainz 导入版本」一次导入整个发行（每行带完整标签）。
-    请求从 Worker 发出，MusicBrainz 限每秒 1 次。
-  - **文件**：本版全部文件与文件夹的小型文件管理器（勾选、移动、重命名、忽略、删除、新建文件夹、拖到文件夹上）。根目录里有
-    非音频文件时出现「整理非音频文件…」：按种类（图片、文本、其他 …）勾选要移动的，放进本版已有的文件夹，或在根目录新建一个
-    （默认名「附件」，可改；根目录已有同名文件夹时直接放进去），一次移动、一次撤销。整体收藏的压缩包不在其中。
-  - **删除版本**：版本里没有文件时可以删除，里面的空文件夹一起删除（可在修改记录里撤销）。
-- **标签怎么存**（迁移 0009）：每一行曲目表（`edition_tracks.tags`）存它在文件自带标签之上改的部分：有值的覆盖，空列表表示删除，
-  其余保持文件原样；`edition_tracks.cover` 是手动指定的封面。**文件原值**（`embedded`）由网站自己读取：只读文件开头和结尾
-  （FLAC、MP3 的 ID3v2 / APE / ID3v1、WAV 的 RIFF INFO 与 id3 块、AIFF、M4A、Ogg Vorbis / Opus），内嵌图片按内容只存一份
-  （`pictures/<sha256>`）；不是图片的「封面」（下载工具取不到封面时塞进去的服务器回应文字）不算封面，文件原值里记作
-  `<not a picture>`（迁移 0020）。每 10 分钟自动读几百个，「存储与处理」页可以立即读一批。手动指定的封面可以取自同一作品的
-  其他版本，版本页的封面栏标出来源版本。
-- **下载**：单个文件（`?tagged=1`）和整个版本的 zip 都写入这些标签，音频数据逐字节不变：FLAC 重写标签与图片块，
-  MP3 写 ID3v2.4，WAV 保持 WAV（写 RIFF INFO 和 id3 块，另可 `&as=flac` 下载采样相同的 FLAC），M4A 重写 iTunes 标签（必要时
-  顺带修正数据偏移），Ogg 重写注释页（页数变了就给后面的页重新编号、重算校验）。超过 12 MB 的扫图作封面时，嵌入处理程序
-  生成的 1600 px JPEG 副本。原件始终不变，也可原样下载。
-- **乐曲**（`/admin/songs`；「单曲」只指单曲发行）：一首作曲是一首乐曲，它的各个录音（重制、修订、重新母带、加长或游戏剪辑、
-  歌声版与器乐版、翻唱、他人混音，改了名的也算）都是它的曲目，合并为一首。候选来自同名（忽略全半角、大小写、标点和括号里的
-  版本说明）、解码后音频相同（PCM MD5）与声学指纹判断的同一录音；已写下关系的两首不再列为候选。每条曲目的**录音说明**
-  （`tracks.recording_note`，迁移 0019，在乐曲页逐行填写）说明这一版和其他版本的关系，只显示在乐曲页，不写进文件也不改曲名；
-  `tracks.version_label` 仍是曲名的一部分（「v2.4」）。
-- **相关乐曲**（`song_links`，迁移 0019）：不是同一首、但出自或连着另一首的乐曲，在乐曲页「相关乐曲」添加：改编自（标题另起的
-  新编曲）、出自／包含（组曲乐章、分轨的片段）、串烧收录（XFD）、相关（说明里写明怎样相关）；「同名但不是同一首」只在后台
-  显示，用来把这对移出合并候选。合并乐曲时关系随之移到保留的那首；删除没有曲目的乐曲前先删它的关系，撤销时一起恢复。
-- **公开乐曲页**：同一作品的几个版本（wav / flac / Bandcamp …）合为一行，行内列出各版本链接，播放第一个能播放的；按曲目自己的
-  日期标签排序（一个作品陆续收录多首时，如 BMS 合集，作品日期不代表每首的年份），没有日期的排在最后；标题下列出与乐曲名
-  不同的「其他标题」；录音说明显示在曲名旁；之后是串烧、相关乐曲和音游收录。
-- **作品页与预览公开页**：公开站作品页和后台「预览公开页」是同一个组件（`lib/release-view.ts` 取数据、算好链接，
-  `components/ReleaseView.astro` 画页面，`components/site/AttachedFiles.astro` 画附件的文件夹）。页头是封面（其他版本叠在后面，
-  角上标「n 个版本」）、标题和按钮（播放、随机、复制链接、版本菜单、对照全部版本）；每个版本有自己的网址（`?edition=`），
-  只列已收录与部分缺档的版本。下面是所选版本的曲目（同一乐曲的其他录音以小标签链到乐曲页），旁边是作品的介绍（选哪个版本都一样）和
-  这个版本的备注、制作人员、附件和链接。1092 px 以上分两栏，介绍在右栏最上面；更窄时只有一栏，介绍在曲目上面，其余在曲目下面。
-  介绍先显示 8 行（一栏时 5 行），「展开全文」盖在最后一行的末尾，出现或消失都不移动别的内容。
-  附件按整理者建的文件夹层级嵌套、默认全部收起，同一层文件夹在前、文件在后，各按名称排；每个文件一行，不显示预览：图片、文本、
-  视频在页内弹层里打开，音频由播放器播放（每个文件夹的音频各自连播）。只有视频的版本（PV）把视频放在封面的位置。
-  公开页另列同年的其他作品；后台预览只是在外面加一条返回后台的横条。
-
-## 测试
-
-```sh
-cd tools/ra && uv run pytest        # 需要 metaflac、rclone 的几项在本机跳过；完整跑一遍用容器镜像：
 docker build -t ra-processor tools/ra
 docker run --rm -v "$PWD:/repo:ro" -w /repo/tools/ra -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e UV_CACHE_DIR=/tmp/uv \
   --entrypoint sh ra-processor -c 'uv sync -q --frozen && uv run -q --no-sync pytest -q -p no:cacheprovider'
-cd site && npx astro check && npm run check:i18n && npm test
 ```
 
-`astro check` 与构建不要在 `npm run dev` 开着时跑（会弄坏 Vite 的缓存），先 `npx astro dev stop`。
-公开站的浏览器检查（爬站、各尺寸排版、交互、播放器）在 `tools/site-check/`，用法见那里的 README。
+After changing the public site, also run the browser checks in [`tools/site-check/`](tools/site-check/README.md).
+
+## How it works
+
+Paths starting with `src/` are in `site/`.
+
+### Public site
+
+- **Addresses**: every page exists under `/zh/`, `/ja/` and `/en/`. `/` redirects to the language used last, then the
+  browser's, then English.
+- **What is shown** is decided in `src/lib/public/rules.ts` and `src/lib/access.ts`. A work must be published and an
+  edition at least partly collected. A file follows its own or its edition's settings, within its rights: third-party
+  files are only listed by name, and files with unknown rights are hidden.
+- **Media addresses** are signed (`src/lib/public/media.ts`). Audio, video and text addresses expire after about two
+  hours, and all of them stop working as soon as a change in the admin may restrict access.
+- **Caching**: pages are kept in Cloudflare's edge cache per address, catalogue version and build
+  (`src/lib/public/cache.ts`), so a saved change shows at once. Query parameters a page does not read are removed by a
+  redirect; **register new ones in `src/lib/public/query.ts`**.
+
+### Processing
+
+The container starts after an upload, or when a check every 10 minutes finds waiting work, and stops after 10 idle
+minutes. It claims tasks from the `media_tasks` table, so several workers can run side by side. A failed task is
+tried again after an hour, up to three attempts in all.
+
+| Original | Generated |
+| --- | --- |
+| Lossless audio | FLAC for streaming (decodes to identical samples), AAC 256 kbps, waveform |
+| Lossy audio | Waveform; AAC if browsers cannot play the original codec |
+| Image | WebP at up to 240, 640 and 1600 px |
+| Video | MP4 (H.264 and AAC, up to 1080p), poster frame |
+
+Fingerprints use Chromaprint; the matching rules are explained in `tools/ra/src/ra/fingerprint.py`. Rule versions are
+kept both in `ra` and in `site/src/lib/processing.ts`, and must match.
+
+### Importing a collection
+
+Uploading in the admin is enough for most files. `ra` can also import a large folder: place it at
+`workspace/source/Rigel Theatre合辑` (git ignores `workspace/`; set `RA_WORKSPACE` to use another location), then run:
+
+```sh
+cd tools/ra
+uv run ra scan        # sizes and SHA-256 hashes
+uv run ra extract     # unpacks archives and disc images
+uv run ra probe       # audio, video and image details
+uv run ra report      # how many files the rules cover
+uv run ra seed        # writes the seed file: works, files and suggestions
+cd ../../site && npm run db:seed     # db:seed:remote for the deployed site
+cd ../tools/ra
+uv run ra push --site http://localhost:4321    # uploads the originals to the running site; can be resumed
+```
+
+Importing again adds new files and refreshes file details without touching what was organized by hand. Keep
+`workspace/manifest/`: `ra seed` reads it, and a seed made without it tells a site with imported files that all their
+originals are gone, which lifts their protection from deletion.
+
+### Conventions
+
+- Interface texts are written in Chinese in the code and translated in `src/lib/i18n-ja.ts` and, for the public site,
+  `src/lib/i18n-en.ts`. Deployment stops if a translation is missing.
+- Save catalogue changes through `ChangeSet` (`src/lib/changes.ts`), which records them for undo and renews the public
+  pages. List dropped columns and tables in its `RETIRED` constants, so that older changes can still be undone.
+- Admin fields say whether and where they appear on the public site (`src/components/Where.astro`, and `SHOWN_AT` in
+  `src/scripts/edition.ts`). Update these notes when that changes.
+- Use the color variables at the top of `src/styles/site.css` and `src/styles/admin.css`; both have several themes.
+
+## Deployment
+
+To run your own copy you need a Cloudflare account on the Workers Paid plan (required for Containers), a domain in that
+account, and Docker to build the image.
+
+1. Create a D1 database and an R2 bucket. In `site/wrangler.jsonc`, replace the routes, database ID, bucket name, hosts
+   and `ACCESS_*` values with your own. The site's name and links are in `site/src/lib/site.ts`.
+2. In Cloudflare Access, protect the whole admin host and allow your members. Without the `ACCESS_*` values the deployed
+   admin refuses everyone.
+3. Create the tables, import the seed, and add yourself as the owner (email in lower case). Others can then be added in
+   the admin; they also need to be allowed in Access.
+
+   ```sh
+   cd site
+   npm run db:migrate:remote
+   npm run db:seed:remote
+   npx wrangler d1 execute DB --remote \
+     --command "INSERT INTO admins (email, name, role) VALUES ('you@example.com', 'You', 'owner')"
+   ```
+
+4. Deploy, then set two secrets to long random strings. `WORKER_TOKEN` is for `ra` and the container, `MEDIA_KEY` signs
+   media addresses; until it is set, nothing on the public site can be played or viewed.
+
+   ```sh
+   npm run deploy                        # checks, builds and deploys, including the container image
+   npx wrangler secret put WORKER_TOKEN
+   npx wrangler secret put MEDIA_KEY
+   ```
+
+For later updates, run `npm run db:migrate:remote` first if there are new migrations. Deploying replaces a running
+container, and interrupted tasks start again after 20 minutes; `uv run ra processor` shows what it is doing.
+`npm run db:backup` exports the database to `workspace/backups/`.
+
+To use `ra` with the deployed site, create an Access service token with a Service Auth policy, and put `RA_SITE` (the
+admin's address), `RA_WORKER_TOKEN`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in `tools/ra/cloud.env`.
+
+### Encrypted backup (optional)
+
+The container can back up the originals and the database to Backblaze B2 every night, encrypted with rclone before they
+leave. Put `B2_KEY_ID`, `B2_APP_KEY`, `B2_BUCKET`, `BACKUP_CRYPT_PASSWORD` and `BACKUP_CRYPT_SALT` in
+`tools/ra/backup.env`, then run `npm run secrets:backup` in `site/`. Without these the backup is skipped. Keep a copy of
+both passwords somewhere safe: the backup cannot be decrypted without them. `tools/ra/src/ra/backup.py` describes the
+layout and has the rclone settings needed to read it back.
+
+Never commit `cloud.env`, `backup.env` or `.dev.vars`; git ignores them.
+
+## Credits
+
+Fonts are self-hosted; their licenses are in [`site/public/fonts/LICENSES.txt`](site/public/fonts/LICENSES.txt). The
+constellations are drawn from [d3-celestial](https://github.com/ofrohn/d3-celestial) data (© Olaf Frohn, BSD license).
