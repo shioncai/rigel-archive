@@ -121,6 +121,13 @@ async def basics(browser):
     await p.evaluate("(() => { const s = document.querySelector('.pl-seek'); s.value = '500'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); })()")
     await p.wait_for_timeout(500)
     ok('seek bar moves playback', 15 < (await state(p))['t'] < 25, str((await state(p))['t']))
+    # dragged away and back to where it was: the browser sends no `change`, the bar must go on all the same
+    await p.locator('.pl-toggle').click(); await p.wait_for_timeout(300)
+    r = await p.locator('.pl-seek').bounding_box(); at = "+document.querySelector('.pl-seek').value"
+    x, y = r['x'] + 8 + (r['width'] - 16) * await p.evaluate(at) / 1000, r['y'] + r['height'] / 2
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 80, y, steps=4); await p.mouse.move(x, y, steps=4); await p.mouse.up()
+    await p.locator('.pl-toggle').click(); await p.wait_for_timeout(1000); before = await p.evaluate(at); await p.wait_for_timeout(1500)
+    ok('seek bar goes on after a drag back to its place', await p.evaluate(at) > before, str(before))
     # close
     await p.locator('.pl-close').click(); await p.wait_for_timeout(300)
     s = await state(p)
@@ -175,6 +182,14 @@ async def now_playing(browser, w=1440, h=900, mobile=False):
             bb = await p.locator(sel).bounding_box()
             hit = await p.evaluate("(([x,y,s]) => { const el = document.elementFromPoint(x, y); return !!el && !!el.closest(s); })", [bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2, sel])
             ok(f'phone: {sel} tappable in the view', hit)
+        # 随机 / 循环: on is told by more than the colour (a dot), and a tap leaves no circle behind
+        look = "(b) => [getComputedStyle(b, '::after').content !== 'none', getComputedStyle(b).backgroundColor]"
+        for sel in ['.pl-shuffle', '.pl-repeat']:
+            off = await p.locator(sel).evaluate(look)
+            await p.locator(sel).tap(); await p.wait_for_timeout(250)
+            on = await p.locator(sel).evaluate(look)
+            ok(f'phone: {sel} on has its dot, no circle left after the tap', not off[0] and on[0] and on[1] == 'rgba(0, 0, 0, 0)', str([off, on]))
+        await p.locator('.pl-shuffle').tap(); await p.locator('.pl-repeat').tap(); await p.locator('.pl-repeat').tap()
         await p.locator('.pl-queue-btn').tap(); await p.wait_for_timeout(300)
         qb = await p.locator('.pl-queue').bounding_box()
         ok('phone: queue inside the screen', qb and qb['y'] >= 0 and qb['x'] >= 0 and qb['x'] + qb['width'] <= w, str(qb))

@@ -81,6 +81,11 @@ function setUp(root: HTMLElement) {
   let pendingTime = 0;
   let retried = false;
   let seeking = false;
+  /** Put the progress at `value` (0–1000); --p is how far the line is filled (components/Player.astro). */
+  const drawSeek = (value = seek.value) => {
+    seek.value = value;
+    seek.style.setProperty('--p', String(Number(seek.value) / 1000));
+  };
   let lastSave = 0;
   /** The loaded source's length and position are known (until then the element still reports the last one's). */
   let ready = false;
@@ -365,7 +370,7 @@ function setUp(root: HTMLElement) {
     if (loaded !== state.index) {
       $('.pl-cur').textContent = clock(state.time);
       $('.pl-dur').textContent = '';
-      seek.value = '0';
+      drawSeek('0');
     }
     if (!queueBox.hidden) drawQueue();
     highlight();
@@ -439,7 +444,7 @@ function setUp(root: HTMLElement) {
   audio.addEventListener('timeupdate', () => {
     if (loaded !== state.index) return;
     $('.pl-cur').textContent = clock(audio.currentTime);
-    if (!seeking && audio.duration) seek.value = String(Math.round((audio.currentTime / audio.duration) * 1000));
+    if (!seeking && audio.duration) drawSeek(String(Math.round((audio.currentTime / audio.duration) * 1000)));
     state.time = audio.currentTime;
     // What was heard: playback moving on in small steps (a seek jumps).
     const step = audio.currentTime - lastTick;
@@ -653,16 +658,30 @@ function setUp(root: HTMLElement) {
     if (!qmenu.hidden) closeVersions();
     closeQueue();
   });
+  // While the knob is held the progress stays with it. Dragged back to where it was, no `change` comes when it is
+  // let go: the release itself then ends it, a moment later so that a `change` still reads the chosen position.
+  let released = 0;
+  const letGo = () => {
+    window.clearTimeout(released);
+    seeking = false;
+    seek.classList.remove('held');
+  };
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { if (seeking) released = window.setTimeout(letGo, 300); });
   seek.addEventListener('input', () => {
+    window.clearTimeout(released);
     seeking = true;
+    seek.classList.add('held');
+    drawSeek();
     if (audio.duration) $('.pl-cur').textContent = clock((Number(seek.value) / 1000) * audio.duration);
   });
   seek.addEventListener('change', () => {
-    seeking = false;
+    letGo();
     if (loaded !== state.index) return load(state.index, { play: true, time: 0 });
     if (audio.duration) audio.currentTime = (Number(seek.value) / 1000) * audio.duration;
   });
+  const drawVolume = () => volume.style.setProperty('--p', volume.value);
   volume.addEventListener('input', () => {
+    drawVolume();
     audio.volume = Number(volume.value);
     state.volume = audio.volume;
     save();
@@ -813,6 +832,7 @@ function setUp(root: HTMLElement) {
   // What this browser was playing last time, ready to go on where it stopped.
   audio.volume = state.volume;
   volume.value = String(state.volume);
+  drawVolume();
   reorder(state.shuffle);
   render();
 }

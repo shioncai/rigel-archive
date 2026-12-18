@@ -161,28 +161,44 @@ const labels = {
   .pl-cover { width: 100%; height: 100%; object-fit: cover; display: block; }
   .pl-cover:not([src]) { visibility: hidden; }
   .pl-expand { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; padding: 3px; border-radius: 50%; background: rgb(0 0 0 / 0.55); fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 0.15s; }
-  .pl-cover-btn:hover .pl-expand, .pl-cover-btn:focus-visible .pl-expand { opacity: 1; }
+  .pl-cover-btn:focus-visible .pl-expand { opacity: 1; }
   .pl-text { min-width: 0; }
   .pl-title { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pl-title a:hover { text-decoration: underline; }
   .pl-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pl-center { display: grid; gap: 2px; justify-items: center; min-width: 0; }
   .pl-buttons { display: flex; align-items: center; gap: 6px; }
   .pl-btn { position: relative; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; }
-  .pl-btn:hover { background: var(--now); }
+  .pl-btn:active { background: var(--now); }
   .pl-btn svg { width: 20px; height: 20px; fill: currentColor; }
   .pl-btn svg.line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .pl-toggle { width: 42px; height: 42px; background: var(--accent); color: var(--on-accent); }
-  .pl-toggle:hover { background: var(--accent); filter: brightness(1.08); }
+  .pl-toggle:active { background: var(--accent); filter: brightness(1.08); }
   .pl-toggle .i-pause, .player.playing .pl-toggle .i-play { display: none; }
   .player.playing .pl-toggle .i-pause { display: block; }
+  /* 随机 and 循环: dimmed while off; on, in the accent with a dot under the icon (in the dark palettes the accent
+     is too close to the text colour to tell by itself). 单曲循环 has a 1 inside the loop. */
+  .pl-shuffle, .pl-repeat { color: color-mix(in srgb, var(--ink) 52%, transparent); }
   .pl-shuffle[aria-pressed='true'], .pl-repeat:not([data-mode='off']) { color: var(--accent); }
-  .pl-one { position: absolute; right: 5px; bottom: 5px; font-size: 9px; font-weight: 700; display: none; }
-  .pl-repeat[data-mode='one'] .pl-one { display: block; }
+  .pl-shuffle[aria-pressed='true']::after, .pl-repeat:not([data-mode='off'])::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+  .pl-one { position: absolute; inset: 0; place-items: center; font-size: 9px; font-weight: 800; line-height: 1; display: none; }
+  .pl-repeat[data-mode='one'] .pl-one { display: grid; }
   .pl-bar { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 3.2em; gap: 8px; align-items: center; width: 100%; max-width: 560px; }
   .pl-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .pl-cur { text-align: right; }
-  .pl-seek, .pl-volume { accent-color: var(--accent); width: 100%; margin: 0; }
+  /* The progress and the volume: a thin line filled up to --p (0–1, set by scripts/player.ts) and a knob, with a halo
+     while held. Drawn here, not by the browser: each draws its own. The strip that takes the finger is taller than
+     the line. --at is where the filled part ends: under the knob's middle. */
+  .pl-seek, .pl-volume {
+    --h: 4px; --round: 2px; --knob: 12px; --knob-op: 1; --halo: 7px; --mid: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--p, 0)); --at: var(--mid);
+    --groove: linear-gradient(90deg, var(--accent) var(--at), color-mix(in srgb, var(--ink) 20%, transparent) var(--at));
+    -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 20px; margin: -2px 0; background: none; cursor: pointer;
+  }
+  .pl-seek::-webkit-slider-runnable-track, .pl-volume::-webkit-slider-runnable-track { height: var(--h); border-radius: var(--round); background: var(--groove); }
+  .pl-seek::-moz-range-track, .pl-volume::-moz-range-track { height: var(--h); border-radius: var(--round); background: var(--groove); }
+  .pl-seek::-webkit-slider-thumb, .pl-volume::-webkit-slider-thumb { -webkit-appearance: none; width: var(--knob); height: var(--knob); margin-top: calc((var(--h) - var(--knob)) / 2); border: 0; border-radius: 50%; background: var(--accent); opacity: var(--knob-op); transition: opacity 0.15s, box-shadow 0.15s; }
+  .pl-seek::-moz-range-thumb, .pl-volume::-moz-range-thumb { width: var(--knob); height: var(--knob); border: 0; border-radius: 50%; background: var(--accent); opacity: var(--knob-op); transition: opacity 0.15s, box-shadow 0.15s; }
+  :is(.pl-seek, .pl-volume):is(:active, .held)::-webkit-slider-thumb { box-shadow: 0 0 0 var(--halo) color-mix(in srgb, var(--accent) 22%, transparent); }
+  :is(.pl-seek, .pl-volume):is(:active, .held)::-moz-range-thumb { box-shadow: 0 0 0 var(--halo) color-mix(in srgb, var(--accent) 22%, transparent); }
   .pl-side { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
   .pl-quality { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; display: flex; gap: 6px; }
   .pl-quality .pl-mode { color: var(--accent); font-weight: 600; }
@@ -191,7 +207,7 @@ const labels = {
   .pl-qmenu { position: absolute; right: 16px; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); background: var(--rs); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); padding: 6px; z-index: 3; }
   .pl-qmenu .qm-head { color: var(--muted); font-size: 12px; padding: 6px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
   .pl-qmenu button { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; width: 100%; text-align: left; border: 0; background: none; color: var(--ink); padding: 8px 10px; border-radius: 7px; cursor: pointer; font: inherit; }
-  .pl-qmenu button:hover:not(:disabled), .pl-qmenu button.on { background: var(--now); }
+  .pl-qmenu button.on { background: var(--now); }
   .pl-qmenu button:disabled { opacity: 0.45; cursor: default; }
   .pl-qmenu .qm-dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--muted); margin-top: 3px; position: relative; }
   .pl-qmenu button.on .qm-dot { border-color: var(--accent); }
@@ -208,12 +224,13 @@ const labels = {
   .pl-clear { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
   .pl-queue ol { list-style: none; margin: 0; padding: 4px; }
   .pl-queue li button { display: grid; grid-template-columns: 1.8em minmax(0, 1fr); gap: 6px; width: 100%; text-align: left; border: 0; background: none; color: var(--ink); padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; }
-  .pl-queue li button:hover { background: var(--now); }
   .pl-queue li.on button { background: var(--now); color: var(--accent); font-weight: 600; }
   .pl-queue .q-n { color: var(--muted); font-variant-numeric: tabular-nums; }
   .pl-queue .q-sub { display: block; color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pl-toast { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 6px 14px; border-radius: 16px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s; width: max-content; max-width: min(92vw, 520px); text-align: center; }
   .pl-toast.on { opacity: 1; }
+  /* In narrower windows the format beside 无损 would reach over the time and the repeat button; the versions menu still says it. */
+  @media (max-width: 1240px) { .pl-format { display: none; } }
   @media (max-width: 760px) {
     body:has(#player:not([hidden])) { padding-bottom: 76px; }
     .player { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; padding: 10px 10px calc(8px + env(safe-area-inset-bottom)); }
@@ -222,8 +239,11 @@ const labels = {
     .pl-center { display: contents; }
     .pl-buttons { gap: 2px; }
     .pl-shuffle, .pl-repeat, .pl-volume, .pl-close, .pl-format { display: none !important; }
-    .pl-bar { position: absolute; left: 0; right: 0; top: -8px; max-width: none; grid-template-columns: minmax(0, 1fr); }
+    /* The progress is a thin line along the player's top edge; its knob shows while it is held. */
+    .pl-bar { position: absolute; left: 0; right: 0; top: -10px; max-width: none; grid-template-columns: minmax(0, 1fr); }
     .pl-bar .pl-time { display: none; }
+    .pl-seek { --h: 3px; --round: 0; --knob-op: 0; --halo: 0px; --at: calc(var(--p, 0) * 100%); margin: 0; }
+    .pl-seek:is(:active, .held) { --knob-op: 1; }
     .pl-side { gap: 2px; }
     .pl-quality { padding: 3px 8px; }
   }
@@ -254,10 +274,9 @@ const labels = {
   .np-from { min-width: 0; display: flex; align-items: baseline; gap: 10px; padding-top: 14px; font-size: 12px; letter-spacing: 0.12em; color: var(--muted); white-space: nowrap; overflow: hidden; }
   .np-album { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
   .np-album:empty, .np-album:empty ~ *, .np-from:has(.np-album:empty) .np-dot { display: none; }
-  .np-album[href]:hover { color: var(--ink); text-decoration: underline; }
   .np-actions { position: relative; flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
   .np-btn { white-space: nowrap; display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 44px; padding: 0 16px 0 20px; border: 0; border-radius: 999px; background: var(--fill2); color: inherit; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; transition: background 0.15s; }
-  .np-btn:hover, .np-info-btn[aria-expanded='true'] { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+  .np-btn:active, .np-info-btn[aria-expanded='true'] { background: color-mix(in srgb, var(--ink) 18%, transparent); }
   .np-btn svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .np-info-btn { height: 40px; font-size: 14px; font-weight: 600; background: var(--fill); }
   .np-info { position: absolute; right: 0; top: calc(100% + 10px); z-index: 5; width: min(380px, calc(100vw - 32px)); max-height: min(60vh, 520px); overflow-y: auto; padding: 16px 18px; border-radius: 18px; background: var(--rs); box-shadow: var(--sh2), inset 0 0 0 1px var(--line); }
@@ -305,7 +324,6 @@ const labels = {
     margin: 0 0 18px; font-size: 22px; font-weight: 700; line-height: 1.35; color: color-mix(in srgb, var(--ink) 32%, transparent);
     cursor: pointer; transform-origin: left center; transition: color 0.35s, transform 0.35s;
   }
-  .np.synced .np-line:hover { color: color-mix(in srgb, var(--ink) 58%, transparent); }
   .np.synced .np-line.on { color: var(--ink); transform: scale(1.03); }
   .np.synced .np-line.gap { height: 8px; cursor: default; }
   .np-line .tr { display: block; margin-top: 4px; font-size: 0.64em; font-weight: 500; line-height: 1.45; opacity: 0.85; }
@@ -345,13 +363,26 @@ const labels = {
     html.np-open .pl-now { display: none; }
     html.np-open .pl-bar { position: static; grid-area: bar; grid-template-columns: 2.8em minmax(0, 1fr) 2.8em; }
     html.np-open .pl-bar .pl-time { display: inline; }
+    html.np-open .pl-seek { --h: 4px; --round: 2px; --knob: 14px; --knob-op: 1; --halo: 8px; --at: var(--mid); height: 28px; }
     html.np-open .pl-buttons { grid-area: buttons; justify-content: space-between; padding: 0 4px; }
     html.np-open .pl-shuffle, html.np-open .pl-repeat { display: grid !important; }
     html.np-open .pl-btn { width: 44px; height: 44px; }
     html.np-open .pl-btn svg { width: 24px; height: 24px; }
+    html.np-open .pl-one { font-size: 10.5px; }
     html.np-open .pl-toggle { width: 62px; height: 62px; }
     html.np-open .pl-toggle svg { width: 28px; height: 28px; }
     html.np-open .pl-side { grid-area: side; justify-content: space-between; }
+  }
+  /* Hover marks only for a mouse: on a touch screen :hover stays on whatever was tapped last, until the next tap. */
+  @media (hover: hover) and (pointer: fine) {
+    .pl-cover-btn:hover .pl-expand { opacity: 1; }
+    .pl-title a:hover { text-decoration: underline; }
+    .pl-btn:hover { background: var(--now); }
+    .pl-toggle:hover { background: var(--accent); filter: brightness(1.08); }
+    .pl-qmenu button:hover:not(:disabled), .pl-queue li button:hover { background: var(--now); }
+    .np-album[href]:hover { color: var(--ink); text-decoration: underline; }
+    .np-btn:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+    .np.synced .np-line:not(.on):hover { color: color-mix(in srgb, var(--ink) 58%, transparent); }
   }
   @media (prefers-reduced-motion: reduce) {
     .np, .np.synced .np-line { transition: none; }

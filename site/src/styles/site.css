@@ -108,21 +108,22 @@ button { font: inherit; color: inherit; }
 /* ------------------------------------------------------------ building blocks (as on the design canvas) */
 .wrap { position: relative; max-width: 1240px; margin: 0 auto; padding: 0 32px; }
 .ib { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--ink2); display: inline-grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
-.ib:hover { background: var(--fill); }
+/* Hover marks of buttons only for a mouse: on a touch screen :hover stays on the button tapped last. */
+@media (hover: hover) and (pointer: fine) { .ib:hover { background: var(--fill); } }
 .ib svg { width: 18px; height: 18px; }
 .btn { height: 48px; padding: 0 22px; border: 0; border-radius: 999px; font: inherit; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 9px; cursor: pointer; white-space: nowrap; }
 .btn svg { flex: none; }
 .btn.p { background: var(--accent); color: var(--on); }
-.btn.p:hover { filter: brightness(1.05); }
+@media (hover: hover) and (pointer: fine) { .btn.p:hover { filter: brightness(1.05); } }
 .btn.s { background: var(--fill2); color: var(--ink); font-weight: 700; }
-.btn.s:hover { background: color-mix(in srgb, var(--fill2) 70%, var(--line2)); }
+@media (hover: hover) and (pointer: fine) { .btn.s:hover { background: color-mix(in srgb, var(--fill2) 70%, var(--line2)); } }
 .btn.o { background: transparent; color: var(--ink); font-weight: 700; box-shadow: inset 0 0 0 1px var(--line2); }
-.btn.o:hover { background: var(--fill); }
+@media (hover: hover) and (pointer: fine) { .btn.o:hover { background: var(--fill); } }
 .btn.round { width: 48px; padding: 0; }
 .btn.big { width: 64px; height: 64px; padding: 0; }
 .btn[aria-busy='true'] { opacity: 0.6; pointer-events: none; }
 .fc { height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
-.fc:hover { background: var(--fill2); }
+@media (hover: hover) and (pointer: fine) { .fc:hover { background: var(--fill2); } }
 .fc[aria-pressed='true'], .fc[aria-current='true'], .fc[aria-current='page'] { background: var(--ink); color: var(--bg); }
 .fc .n { font-weight: 500; color: var(--muted); }
 .fc[aria-pressed='true'] .n, .fc[aria-current='true'] .n, .fc[aria-current='page'] .n { color: inherit; opacity: 0.72; }
