@@ -6,6 +6,7 @@ import { SITE } from '../site';
 import { isLyricsFile, lyricsFileFor, type Named } from '../sidecar';
 import type { Context } from './catalog';
 import { trackLines, type TrackLine } from './catalog';
+import { kept } from './kept';
 import { OPEN_FILE, PUBLIC_EDITION, PUBLIC_RELEASE } from './rules';
 
 /** A date a row of a work gives: its own date tag when it reads as one (a web page of songs grew over years), else its edition's. */
@@ -37,6 +38,10 @@ interface IndexRow {
 
 /** Every song with a public recording. */
 export async function songsIndex(database: D1Database): Promise<SongIndexRow[]> {
+  return [...await kept('songs', () => readSongs(database))];
+}
+
+async function readSongs(database: D1Database): Promise<SongIndexRow[]> {
   const [{ results }, lyrics] = await Promise.all([
     database
       .prepare(

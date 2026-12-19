@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
 import { json } from '../../lib/api';
 import { publicDb } from '../../lib/db';
-import { apiLang, translator } from '../../lib/i18n';
+import { apiLang, translator, type SiteLang } from '../../lib/i18n';
+import { cachedPage } from '../../lib/public/cache';
 import { editionLines, filterWorks, playItem, publicWorks, songPage, type Context, type Work } from '../../lib/public/catalog';
 import { publicUrls } from '../../lib/public/media';
 import { seriesSlug } from '../../lib/public/paths';
@@ -19,8 +20,20 @@ const MOST = 400;
  *   song    every recording of a song, oldest first
  * Only what can be played; the player shuffles if asked to.
  */
-export const GET: APIRoute = async ({ url, request }) => {
+export const GET: APIRoute = async ({ url, request, locals }) => {
   const lang = apiLang(url, request);
+  // Kept at the edge like the pages (cache.ts), under the parameters read here alone: a whole catalogue's queue reads
+  // tens of thousands of rows, and any other parameter would make an answer of its own.
+  const address = new URL('/api/queue', url);
+  address.searchParams.set('lang', lang);
+  for (const key of ['song', 'work', 'era', 'series', 'works', 'form', 'year', 'playable']) {
+    const value = url.searchParams.get(key);
+    if (value && value.length <= 100) address.searchParams.set(key, value);
+  }
+  return cachedPage(request, address, locals.cfContext?.waitUntil.bind(locals.cfContext), () => answer(address, lang));
+};
+
+async function answer(url: URL, lang: SiteLang): Promise<Response> {
   const urls = await publicUrls();
   const nothing = () => {
     const r = json([]);
@@ -50,7 +63,5 @@ export const GET: APIRoute = async ({ url, request }) => {
     else if (series) works = oldestFirst(all.filter((w) => w.series && seriesSlug(w.series) === series));
     lines = await editionLines(database, ctx, works.filter((w) => w.playable && w.mainEdition).map((w) => w.mainEdition!));
   }
-  const response = json(lines.filter((l) => l.sources).slice(0, MOST).map(playItem));
-  response.headers.set('cache-control', 'no-store');
-  return response;
-};
+  return json(lines.filter((l) => l.sources).slice(0, MOST).map(playItem));
+}

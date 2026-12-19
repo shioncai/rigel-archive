@@ -1,11 +1,12 @@
 // 搜索 (设计文档「公开站方案 · 页面与网址」): songs, recordings, works and the 资料库's files, by their titles in
 // any language, case and accents aside — «aventyr» finds Äventyr, «erdelaten» Erdelåten. The catalogue is small
-// (some thousand titles), so the titles are read and compared here rather than indexed in the database; the
-// page is kept at the edge per query like every public page.
+// (some thousand titles), so the titles are read and compared here rather than indexed in the database: once per
+// change of the catalogue (kept.ts), not for every query. The page is kept at the edge per query like every public page.
 
 import type { Context, TrackLine, Work } from './catalog';
 import { trackLines } from './catalog';
 import { CATEGORY_SQL } from './archive';
+import { kept } from './kept';
 import { LISTED_FILE, PUBLIC_EDITION, PUBLIC_RELEASE } from './rules';
 
 export { fold, marked } from './fold';
@@ -24,11 +25,8 @@ export interface SearchResult {
 
 const LIMIT = { songs: 24, recordings: 60, works: 48, files: 60 };
 
-export async function search(database: D1Database, ctx: Context, query: string, works: Work[]): Promise<SearchResult> {
-  const q = fold(query.trim());
-  if (!q) return { songs: [], recordings: [], works: [], files: [] };
-  const has = (text: string | null | undefined) => !!text && fold(text).includes(q);
-
+/** Every title the search looks through. */
+async function titles(database: D1Database) {
   const [{ results: rows }, { results: files }, { results: names }] = await Promise.all([
     database
       .prepare(
@@ -50,6 +48,14 @@ export async function search(database: D1Database, ctx: Context, query: string, 
       .prepare("SELECT entity_id, value FROM translations WHERE entity = 'release' AND field = 'title' AND status = 'approved'")
       .all<{ entity_id: string; value: string }>(),
   ]);
+  return { rows, files, names };
+}
+
+export async function search(database: D1Database, ctx: Context, query: string, works: Work[]): Promise<SearchResult> {
+  const q = fold(query.trim());
+  if (!q) return { songs: [], recordings: [], works: [], files: [] };
+  const has = (text: string | null | undefined) => !!text && fold(text).includes(q);
+  const { rows, files, names } = await kept('titles', () => titles(database));
 
   // Songs: by their own title or a title one of their recordings goes by.
   const songs = new Map<string, { title: string; tracks: Set<string>; works: Set<string>; hit: boolean }>();

@@ -16,6 +16,7 @@ import { formatBytes } from '../format';
 import { N_, type T } from '../i18n';
 import { imageSrc, videoSources, type MediaUrls, type Source } from '../media';
 import { derivedFor } from '../processing';
+import { kept as keep } from './kept';
 import { accessOf, isOpen, LISTED_FILE, OPEN_FILE, PREVIEW_EDGE, PUBLIC_EDITION, PUBLIC_RELEASE } from './rules';
 
 export type ArchiveKind = 'web' | 'video' | 'midi' | 'chart' | 'score';
@@ -50,7 +51,9 @@ export const CATEGORY_SQL = `CASE WHEN f.archive = 'none' THEN NULL WHEN f.archi
 const ANY_SQL = `(${ARCHIVE_KINDS.map((k) => `(${IN[k]})`).join(' OR ')})`;
 
 /** How many files of each kind the 资料库 lists. */
-export async function archiveCounts(database: D1Database): Promise<Record<ArchiveKind, number>> {
+export const archiveCounts = (database: D1Database) => keep('archive-counts', () => readCounts(database));
+
+async function readCounts(database: D1Database): Promise<Record<ArchiveKind, number>> {
   const { results } = await database
     .prepare(
       `SELECT ${CATEGORY_SQL} AS kind, count(*) AS n FROM files f JOIN editions e ON e.id = f.edition_id JOIN releases r ON r.id = e.release_id
@@ -152,7 +155,9 @@ const HOME = /(^|\/)(index|default|top)\.html?$/i;
  * `sitesOnly`, only works published on the web (网络发表: the sites themselves, 官网博物馆's list), not a CD's
  * extra pages or a game's manual.
  */
-export async function snapshots(database: D1Database, sitesOnly = true): Promise<Snapshot[]> {
+export const snapshots = (database: D1Database, sitesOnly = true) => keep(sitesOnly ? 'snapshots' : 'snapshots-all', () => readSnapshots(database, sitesOnly));
+
+async function readSnapshots(database: D1Database, sitesOnly: boolean): Promise<Snapshot[]> {
   const { results } = await database
     .prepare(
       `SELECT e.id, e.name, e.release_date, r.id AS release_id, r.title, r.release_date AS release_date2, count(*) AS n

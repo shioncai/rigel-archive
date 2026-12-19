@@ -17,6 +17,7 @@ import { audioQuality } from '../release-view';
 import { effectiveTags, parseTags } from '../tagging/model';
 import { parseCover } from '../tags';
 import { loadTypes } from '../types';
+import { kept } from './kept';
 import { pagesFor } from './paths';
 import { reissuesOf, type Reissue } from './reissues';
 import { OPEN_FILE, PREVIEW_EDGE, PUBLIC_EDITION, PUBLIC_RELEASE } from './rules';
@@ -61,6 +62,10 @@ export function subtitleOf(texts: Map<string, string>, id: string, original: str
 export interface Era { id: string; name: string; years: string | null; description: string | null; works: number }
 
 export async function publicEras(database: D1Database, lang: SiteLang): Promise<Era[]> {
+  return [...await kept(`eras-${lang}`, () => readEras(database, lang))];
+}
+
+async function readEras(database: D1Database, lang: SiteLang): Promise<Era[]> {
   const { results } = await database
     .prepare(`SELECT e.id, e.name, e.years, (SELECT count(*) FROM releases r WHERE r.era_id = e.id AND ${PUBLIC_RELEASE}) AS works FROM eras e ORDER BY e.sort`)
     .all<{ id: string; name: string; years: string | null; works: number }>();
@@ -108,6 +113,11 @@ export const seriesOf = (s: string | null) => (s && !/^(其他|other|なし|-)$/
 
 /** Every published release, newest first, with its picture (the first cover of its first collected edition). */
 export async function publicWorks(database: D1Database, ctx: Context): Promise<Work[]> {
+  // NO_MEDIA (a site without its key, the admin's lists): no pictures, so not the list the pages share.
+  return ctx.urls.expires ? [...await kept(`works-${ctx.lang}`, () => readWorks(database, ctx))] : readWorks(database, ctx);
+}
+
+async function readWorks(database: D1Database, ctx: Context): Promise<Work[]> {
   const { t, lang, urls } = ctx;
   const [{ results: releases }, { results: editions }, types, forms, eras, { results: playRows }] = await Promise.all([
     database
@@ -394,11 +404,20 @@ async function songRelations(database: D1Database, songId: string, ctx: Context)
 
 /** Tracks to play at random (首页 「随机播放」): playable ones only. */
 export async function randomQueue(database: D1Database, ctx: Context, n = 20): Promise<TrackLine[]> {
-  const lines = await trackLines(
-    database, ctx,
-    `EXISTS (SELECT 1 FROM files f WHERE f.edition_id = et.edition_id AND f.track_id = et.track_id AND f.kind = 'audio' AND ${OPEN_FILE})`,
-    [], `ORDER BY random() LIMIT ${Math.max(1, Math.min(50, n))}`,
-  );
+  // Which rows can be played takes reading them all: once per change of the catalogue (kept.ts), not for every queue.
+  const playable = await kept('playable', async () => {
+    const { results } = await database
+      .prepare(
+        `SELECT et.id FROM edition_tracks et JOIN editions e ON e.id = et.edition_id JOIN releases r ON r.id = e.release_id
+         WHERE ${PUBLIC_RELEASE} AND ${PUBLIC_EDITION}
+           AND EXISTS (SELECT 1 FROM files f WHERE f.edition_id = et.edition_id AND f.track_id = et.track_id AND f.kind = 'audio' AND ${OPEN_FILE})`,
+      )
+      .all<{ id: string }>();
+    return results.map((r) => r.id);
+  });
+  const chosen = new Set<string>();
+  while (chosen.size < Math.min(50, n, playable.length)) chosen.add(playable[Math.floor(Math.random() * playable.length)]);
+  const lines = await trackLines(database, ctx, 'et.id IN (SELECT value FROM json_each(?))', [JSON.stringify([...chosen])], 'ORDER BY random()');
   return lines.filter((l) => l.sources);
 }
 

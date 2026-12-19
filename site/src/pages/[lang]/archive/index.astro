@@ -21,13 +21,14 @@ const kind = ARCHIVE_KINDS.includes(q.get('kind') as ArchiveKind) ? (q.get('kind
 const PER = 50;
 const page = Math.max(1, Number(q.get('page') ?? 1) || 1);
 const urls = (await publicUrls()) ?? NO_MEDIA;
-const [counts, list, sites] = await Promise.all([
-  archiveCounts(database),
+const counts = await archiveCounts(database);
+const pagesCount = kind ? Math.max(1, Math.ceil(counts[kind] / PER)) : 1;
+// A page there is not: sent back before the list is read (its address may say any number).
+if (q.has('page') && page > pagesCount) return Astro.redirect(pages.archive(kind ? { kind } : {}), 302);
+const [list, sites] = await Promise.all([
   archiveFiles(database, { kind, limit: kind ? PER : 12, offset: kind ? (page - 1) * PER : 0, urls, t }),
   snapshots(database),
 ]);
-const pagesCount = kind ? Math.max(1, Math.ceil(list.total / PER)) : 1;
-if (kind && page > pagesCount) return Astro.redirect(pages.archive({ kind }), 302);
 const label = (k: ArchiveKind) => ({ name: t(ARCHIVE_LABELS[k].name), unit: t(ARCHIVE_LABELS[k].unit, { n: counts[k].toLocaleString('en') }), text: t(ARCHIVE_LABELS[k].text) });
 const home = sites.find((s) => /rigeltheatre/i.test(s.work.title)) ?? sites[0];
 /** A picture opens over the page (scripts/lightbox.ts); other files in a tab of their own. */

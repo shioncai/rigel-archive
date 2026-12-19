@@ -6,10 +6,9 @@ import { catalogueVersion } from '../../lib/public/cache';
 import { randomQueue } from '../../lib/public/catalog';
 import { publicUrls } from '../../lib/public/media';
 
-// Picking a queue reads every playable track (about 20,000 rows), so a few queues per language are kept at the edge
-// for a minute and each visit gets one of them by chance: a burst of visits, or of requests made to run up the
-// bill, picks at most SLOTS queues per language a minute in each data centre, and pressing 随机播放 again still
-// mostly brings another queue. The queues' addresses are good for two hours (lib/public/media.ts), and the
+// A few queues per language are kept at the edge for a minute and each visit gets one of them by chance: a burst of
+// visits, or of requests made to run up the usage, picks at most SLOTS queues per language a minute in each data
+// centre, and pressing 随机播放 again still mostly brings another queue. The queues' addresses are good for two hours (lib/public/media.ts), and the
 // catalogue's version is in the key, so a work taken down leaves the queues at once (lib/public/cache.ts).
 const KEEP = 60;
 const SLOTS = 4;
