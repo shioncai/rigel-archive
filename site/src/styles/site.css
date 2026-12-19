@@ -254,7 +254,7 @@ tr.now > td, tr.now > th { background: var(--fill); }
 .site-header .bar { max-width: 1240px; margin: 0 auto; padding: 18px 32px; display: flex; align-items: center; gap: 12px 24px; }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--ink); }
 .brand-mark { width: 30px; height: 30px; color: var(--accent); flex: none; }
-.brand-name { font-family: 'Cormorant Garamond', serif; font-size: 28px; font-weight: 600; letter-spacing: 0.01em; line-height: 1; padding-bottom: 2px; }
+.brand-name { margin: 0; font-family: 'Cormorant Garamond', serif; font-size: 28px; font-weight: 600; letter-spacing: 0.01em; line-height: 1; padding-bottom: 2px; }
 .site-nav { display: flex; flex-wrap: wrap; gap: 2px; }
 .site-nav a { padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; }
 .site-nav a:hover { background: var(--fill2); }

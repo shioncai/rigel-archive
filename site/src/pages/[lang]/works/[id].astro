@@ -12,7 +12,9 @@ import { isSiteLang } from '../../../lib/i18n';
 import { publicEras, publicWorks } from '../../../lib/public/catalog';
 import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
 import { pagesFor } from '../../../lib/public/paths';
+import { beginning, isoDuration, sentences, titleList } from '../../../lib/public/seo';
 import { loadReleaseView } from '../../../lib/release-view';
+import { SITE } from '../../../lib/site';
 
 if (!isSiteLang(Astro.params.lang)) return new Response(null, { status: 404 });
 const { t, lang } = Astro.locals;
@@ -37,7 +39,32 @@ const [view, eras, works] = await Promise.all([
 if (!view) return new Response(null, { status: 404 });
 view.release.era_name = eras.find((e) => e.id === view.release.era_id)?.name ?? view.release.era_name;
 const { release, chosen } = view;
-const description = [view.subline, chosen?.subline].filter(Boolean).join(' · ') || null;
+
+// For search engines: the work under the name it came out under, with its facts and its tracks. An address that asks
+// for an edition names that edition in the title (its canonical address is the work's own, lib/public/seo.ts).
+const lines = chosen?.lines ?? [];
+const cover = chosen?.covers[0]?.src ?? null;
+const asked = Astro.url.searchParams.has('edition') && chosen && view.editions.length > 1;
+const facts = [
+  view.subtitle, release.era_name, release.form && release.form !== 'other' ? view.formLabel : null, release.catalog_no, release.release_date,
+  lines.length ? t('{n} 首', { n: lines.length }) : null,
+].filter(Boolean).join(' · ');
+const tracks = titleList(lines.map((l) => l.title), lang);
+// A work without a track list (a web page, a video) is told by its introduction instead.
+const description = tracks
+  ? t('{facts}。曲目：{tracks}', { facts, tracks })
+  : sentences([facts, view.description ? beginning(view.description) : t('Rigël Theatre 全作品的非官方档案站。')], lang);
+// The list of music games (音乐游戏收录) is not an album; nor is a work of videos alone.
+const data = lines.length && release.id !== SITE.gamesRelease ? {
+  '@type': 'MusicAlbum', name: release.title, alternateName: view.subtitle ?? undefined, url: Astro.url.origin + pages.work(release.id),
+  image: cover ? new URL(cover, Astro.url.origin).href : undefined, datePublished: release.release_date ?? undefined,
+  byArtist: { '@type': 'MusicGroup', name: SITE.circle, url: SITE.official },
+  albumRelease: release.catalog_no ? { '@type': 'MusicRelease', name: release.title, catalogNumber: release.catalog_no } : undefined,
+  numTracks: lines.length,
+  track: lines.map((l) => ({
+    '@type': 'MusicRecording', name: l.title, duration: l.seconds ? isoDuration(l.seconds) : undefined, url: l.song ? Astro.url.origin + l.song : undefined,
+  })),
+} : null;
 
 const me = works.find((w) => w.id === release.id);
 const sameYear = me?.year ? works.filter((w) => w.year === me.year && w.id !== me.id) : [];
@@ -48,7 +75,7 @@ const crumbs = [
 ];
 ---
 
-<Site title={chosen && view.editions.length > 1 ? `${release.title} · ${chosen.name}` : release.title} section="works" description={description} image={chosen?.covers[0]?.src ?? null}>
+<Site title={asked ? `${release.title} · ${chosen.name}` : release.title} by={asked ? null : release.era_name} section="works" description={description} image={cover} data={data}>
   <ReleaseView view={view} url={Astro.url} eraHref={pages.era(release.era_id)} crumbs={crumbs} editionsHref={view.editions.length > 1 ? pages.editions(release.id) : null}>
     <Sky name="taurus" slot="sky" />
     {sameYear.length > 0 && (

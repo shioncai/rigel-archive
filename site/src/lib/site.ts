@@ -6,6 +6,9 @@ export const SITE = {
   name: 'Rigël Archive',
   /** Shown beside the name everywhere: the site is not the circle's own. */
   tagline: 'Unofficial Fan Archive',
+  /** The circle whose works the site keeps, and its name as people type it: page titles and descriptions for search engines. */
+  circle: 'Rigël Theatre',
+  circlePlain: 'Rigel Theatre',
   /** The circle's official site, linked from the footer and the about page. */
   official: 'https://rigeltheatre.com/',
   /**

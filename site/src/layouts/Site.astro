@@ -10,26 +10,38 @@ import Player from '../components/Player.astro';
 import Sky from '../components/site/Sky.astro';
 import { HTML_LANG, LANG_NAMES, SITE_LANGS } from '../lib/i18n';
 import { inLang, pagesFor } from '../lib/public/paths';
+import { canonicalPath, jsonLd } from '../lib/public/seo';
 import { SITE } from '../lib/site';
 
 export type Section = 'home' | 'works' | 'songs' | 'timeline' | 'archive' | 'about';
 
 interface Props {
-  title: string | null; // null: the home page (the site's name only)
+  title: string | null; // null: the home page
+  /** After the title and before the site's name, for search engines: who the work or song is by. */
+  by?: string | null;
   description?: string | null;
   image?: string | null; // for link previews (a cover)
   section?: Section | null; // highlighted in the navigation
   /** The search box's text (the search page). */
   q?: string;
+  /** Not for search engines (the search's results). */
+  noindex?: boolean;
+  /** Structured data for search engines (schema.org), without its @context. */
+  data?: object | null;
 }
 
-const { title, description = null, image = null, section = null, q = '' } = Astro.props;
+const { title, by = null, description = null, image = null, section = null, q = '', noindex = false, data = null } = Astro.props;
 const { t, lang } = Astro.locals;
 const pages = pagesFor(lang);
 const url = Astro.locals.closed?.url ?? Astro.url;
-const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} · ${SITE.tagline}`;
+// The home page's title says whose works these are, in the page's language.
+const homeTitle = t('Rigël Theatre 全作品档案（非官方）');
+const fullTitle = title ? [title, by, SITE.name].filter(Boolean).join(' · ') : `${homeTitle}${homeTitle.endsWith('）') ? '' : ' '}· ${SITE.name}`;
 const summary = description ?? t('Rigël Theatre 全作品的非官方档案站。');
-const canonical = new URL(url.pathname + url.search, url.origin).href;
+const canonical = new URL(canonicalPath(url), url.origin);
+const address = new URL(url.pathname + url.search, url.origin).href;
+// The picture in link previews: the page's own cover, else the site's (public/share.png, 1200 × 630).
+const picture = new URL(image ?? '/share.png', url.origin).href;
 const nav: { id: Section; href: string; label: string }[] = [
   { id: 'works', href: pages.works(), label: t('作品') },
   { id: 'songs', href: pages.songs(), label: t('乐曲') },
@@ -54,14 +66,17 @@ const searchLabel = t('搜索作品、乐曲、编号');
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{fullTitle}</title>
     <meta name="description" content={summary} />
-    {SITE.noindex && <meta name="robots" content="noindex" />}
-    <link rel="canonical" href={canonical} />
-    {SITE_LANGS.map((l) => <link rel="alternate" hreflang={HTML_LANG[l]} href={new URL(inLang(url, l), url.origin).href} />)}
+    {(SITE.noindex || noindex) && <meta name="robots" content="noindex" />}
+    <link rel="canonical" href={canonical.href} />
+    {SITE_LANGS.map((l) => <link rel="alternate" hreflang={HTML_LANG[l]} href={new URL(inLang(canonical, l), url.origin).href} />)}
     <meta property="og:site_name" content={SITE.name} />
-    <meta property="og:title" content={title ?? SITE.name} />
+    <meta property="og:title" content={title ?? homeTitle} />
     <meta property="og:description" content={summary} />
-    <meta property="og:url" content={canonical} />
-    {image && <meta property="og:image" content={new URL(image, url.origin).href} />}
+    <meta property="og:url" content={address} />
+    <meta property="og:image" content={picture} />
+    {!image && <><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" /></>}
+    <meta name="twitter:card" content={image ? 'summary' : 'summary_large_image'} />
+    {data && <script type="application/ld+json" is:inline set:html={jsonLd(data)} />}
     <meta name="theme-color" content="#0b1022" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -85,7 +100,7 @@ const searchLabel = t('搜索作品、乐曲、编号');
       <div class="bar">
         <a class="brand" href={pages.home} aria-label={`${SITE.name} · ${t('首页')}`}>
           <BrandMark id="bm-head" class="brand-mark" />
-          <span class="brand-name">{SITE.name}</span>
+          {title === null ? <h1 class="brand-name">{SITE.name}</h1> : <span class="brand-name">{SITE.name}</span>}
         </a>
         <nav class="site-nav" aria-label={t('栏目')}>
           {nav.map((n) => <a href={n.href} aria-current={section === n.id ? 'page' : undefined}>{n.label}</a>)}

@@ -7,6 +7,9 @@
 export const EN: Record<string, string> = {
   // The site around the pages
   'Rigël Theatre 全作品的非官方档案站。': 'An unofficial archive of everything Rigël Theatre has released.',
+  'Rigël Theatre 全作品档案（非官方）': 'Rigël Theatre Discography (Unofficial)',
+  '{circle}（{plain}）全部作品的非官方档案站：专辑、单曲、DEMO 与网络发表，共 {works} 个作品、{songs} 首乐曲，可以查资料，也可以在线收听。': 'An unofficial archive of everything {circle} ({plain}) has released: {works} works and {songs} songs, from albums and singles to demos and web releases, with details and music to play.',
+  '{facts}。曲目：{tracks}': '{facts}. Tracks: {tracks}',
   '作品': 'Works',
   '关于': 'About',
   '栏目': 'Sections',

@@ -32,7 +32,7 @@ const show = (k: Type) => (!type || type === k) && counts[k] > 0;
 const kindName = (k: string) => (k in ARCHIVE_LABELS ? t(ARCHIVE_LABELS[k as ArchiveKind].name) : k);
 ---
 
-<Site title={q ? t('搜索：{q}', { q }) : t('搜索')} section={undefined} q={q} description={t('搜索作品、乐曲、编号与资料。')}>
+<Site title={q ? t('搜索：{q}', { q }) : t('搜索')} section={undefined} q={q} description={t('搜索作品、乐曲、编号与资料。')} noindex>
   <section class="top">
     <div class="wrap s-head">
       <form method="get" action={pages.search()} role="search" class="big-search">

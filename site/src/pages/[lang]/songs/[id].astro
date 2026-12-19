@@ -12,6 +12,7 @@ import { isSiteLang } from '../../../lib/i18n';
 import { songPage } from '../../../lib/public/catalog';
 import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
 import { pagesFor } from '../../../lib/public/paths';
+import { sentences as describe } from '../../../lib/public/seo';
 import { gamesOfSong } from '../../../lib/public/songs';
 import { formatClock } from '../../../lib/release-view';
 import { SITE } from '../../../lib/site';
@@ -63,7 +64,7 @@ const groups = [...new Set(relations.map((r) => r.label))].map((label) => ({ lab
 const playable = rows.some((r) => r.line.sources);
 ---
 
-<Site title={song.title} section="songs" image={cover} description={t('「{title}」的全部收录版本', { title: song.title })}>
+<Site title={song.title} by={SITE.circle} section="songs" image={cover} description={describe([t('「{title}」的全部收录版本', { title: song.title }), sentences], lang)}>
   <section class="top song-top">
     {cover && <div class="glow work song-glow" aria-hidden="true"><img src={cover} alt="" /></div>}
     <div class="song-shade" aria-hidden="true"></div>
