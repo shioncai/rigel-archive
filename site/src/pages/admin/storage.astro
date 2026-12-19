@@ -1,7 +1,7 @@
 ---
 import { env } from 'cloudflare:workers';
 import Admin from '../../layouts/Admin.astro';
-import { db } from '../../lib/db';
+import { db, media } from '../../lib/db';
 import { readPending, rereadEmbedded, unreadCount } from '../../lib/embedded';
 import { originalGone } from '../../lib/deletion';
 import { formatBytes, formatTime, withParams } from '../../lib/format';
@@ -21,18 +21,23 @@ const grace = graceDays(env.STORAGE_GRACE_DAYS);
 const database = db();
 const backupReady = backupSettings(env) !== null;
 
+/** The processing program was asked to start: say so when it has run as long as the plan includes. */
+const started = (s: ProcessorStatus | null) => {
+  if (s?.state === 'out_of_time') throw new UserError('处理程序的运行时间用完了，没有启动（见下面「处理程序」一栏）');
+};
+
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   try {
     let msg: string;
     switch (form.get('action')) {
       case 'wake':
-        await wakeProcessor(env);
+        started(await wakeProcessor(env));
         msg = t('已唤醒处理程序，它会处理完队列后自动停下');
         break;
       case 'restart':
         if (!canManage(Astro.locals.admin)) throw new UserError('重启处理程序需要站长或管理员权限');
-        await processor(env).restart();
+        started(await processor(env).restart());
         msg = t('处理程序已重启，正在处理的内容会在 20 分钟内重新排队');
         break;
       case 'retry': {
@@ -44,7 +49,7 @@ if (Astro.request.method === 'POST') {
       }
       case 'read_tags': {
         // A request may run for a while: read for about 20 seconds, then show how many are left.
-        const r = await readPending(database, env.MEDIA, 20_000);
+        const r = await readPending(database, media(), 20_000);
         msg = t('读取了 {n} 个音频的标签与图片，还有 {left} 个', { n: r.read, left: r.left });
         break;
       }
@@ -56,12 +61,12 @@ if (Astro.request.method === 'POST') {
       case 'backup':
         if (!canManage(Astro.locals.admin)) throw new UserError('立即备份需要站长或管理员权限');
         if (!backupReady) throw new UserError('备份还没有设置');
-        await wakeProcessor(env, true);
+        started(await wakeProcessor(env, true));
         msg = t('备份已开始，完成后结果显示在下面（首次备份要传完全部原件，需要较长时间）');
         break;
       case 'purge': {
         if (!canManage(Astro.locals.admin)) throw new UserError('清理存储需要站长或管理员权限');
-        const r = await purge(database, env.MEDIA, grace);
+        const r = await purge(database, media(), grace);
         msg = r.count ? t('已清理 {n} 个对象，释放 {size}', { n: r.count, size: formatBytes(r.bytes) }) : t('没有可以清理的对象');
         break;
       }
@@ -80,7 +85,7 @@ type Failed = { sha256: string; task: string; attempts: number; error: string | 
 type Run = { id: number; started_at: string; finished_at: string | null; ok: number | null; report: string | null };
 type Listed = { id: string; dir: string; name: string; error?: string | null };
 const [report, gone, wanted, stored, derived, pending, taskCounts, failed, runs, status, badUploads, unread, readStats, missing, unreadable] = await Promise.all([
-  scan ? storageReport(database, env.MEDIA, grace) : null,
+  scan ? storageReport(database, media(), grace) : null,
   database.prepare(`SELECT count(*) AS n FROM files WHERE ${originalGone('files')}`).first<{ n: number }>(),
   wantedTotals(database),
   database
@@ -203,6 +208,13 @@ const lastOk = runs.results.find((r) => r.ok === 1);
       {running && status.up_since && <span class="muted"> · {t('本次启动于 {at}', { at: formatTime(new Date(status.up_since * 1000).toISOString().replace(/\.\d+Z$/, 'Z')) })}</span>}
       {running && (status.done || status.failed) ? <span class="muted"> · {t('本次完成 {done} 个，失败 {failed} 个', { done: status.done ?? 0, failed: status.failed ?? 0 })}</span> : null}
     </p>
+    {status.time && (
+      <p>
+        {t('近 31 天运行了 {used} 分钟，上限 {allowed} 分钟（Cloudflare 套餐内的额度，用完就停，不会产生费用）。', { used: Math.ceil(status.time.used / 60), allowed: Math.floor(status.time.allowed / 60) })}
+        {status.time.freeOn && <><br /><span class="chip missing">{t('运行时间已用完')}</span> <span set:html={translateHtml(lang, '{day} 起会自动继续。等不及的话，可以在电脑上运行 <code>uv run ra worker --once</code> 处理，不花费用。', { day: status.time.freeOn })} /></>}
+        {' '}<a href="/admin/usage">{t('查看用量')}</a>
+      </p>
+    )}
     <table class="grid">
       <thead><tr><th>{t('工作')}</th><th class="num">{t('等待中')}</th><th class="num">{t('已完成')}</th><th class="num">{t('失败')}</th></tr></thead>
       <tbody>

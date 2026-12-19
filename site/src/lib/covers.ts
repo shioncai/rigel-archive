@@ -6,8 +6,7 @@
 // named like a cover, else its first picture. Releases have no cover of their own: where
 // one picture is needed for a release, it is the first cover of its first collected edition.
 
-import { env } from 'cloudflare:workers';
-import { db, parseFormat } from './db';
+import { db, media, parseFormat } from './db';
 import { coversFor, pictureUrl, picturesFor, readNow } from './embedded';
 import { ADMIN_URLS, imageSrc, pictureSrc, type MediaUrls } from './media';
 import { derivedFor } from './processing';
@@ -68,7 +67,7 @@ export async function editionCovers(
       .prepare(`SELECT DISTINCT sha256 FROM files WHERE edition_id IN (SELECT value FROM json_each(?)) AND kind = 'audio' AND sealed_in IS NULL AND sha256 IS NOT NULL`)
       .bind(ids)
       .all<{ sha256: string }>();
-    await readNow(database, env.MEDIA, results.map((r) => r.sha256), 8000).catch(() => 0);
+    await readNow(database, media(), results.map((r) => r.sha256), 8000).catch(() => 0);
   }
   const [chosen, embedded, images, trackRows, trackCovers] = await database.batch([
     database.prepare(

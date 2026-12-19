@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
+import { db, media } from '../../../../lib/db';
 import { fail, fromAdminPage, json, readJson } from '../../../../lib/api';
 import { errorText } from '../../../../lib/i18n';
 import { wakeAfter } from '../../../../lib/schedule';
@@ -11,7 +12,7 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
   try {
     const body = await readJson(request);
     const mtime = body.mtime ? String(body.mtime) : null;
-    const id = await replaceFile(env.DB, env.MEDIA, locals.admin!.email, {
+    const id = await replaceFile(db(), media(), locals.admin!.email, {
       old: String(body.old ?? ''),
       sha256: String(body.sha256 ?? ''),
       size: Number(body.size),

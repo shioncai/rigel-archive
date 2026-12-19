@@ -3,7 +3,9 @@
 // The container's own module is not imported here: it imports the whole site (the Astro handler), and every page
 // that wakes the container would get every page's styles in `astro dev`.
 import { getContainer } from '@cloudflare/containers';
+import type { ProcessorStatus } from '../processor';
 import { backupSettings, PROCESSOR_NAME } from './backup-settings';
+import { db, media } from './db';
 import { readPending } from './embedded';
 import { adoptCheckStatements, failAbandoned, pendingCounts } from './processing';
 
@@ -11,12 +13,14 @@ import { adoptCheckStatements, failAbandoned, pendingCounts } from './processing
 /** Every night at 04:17 in Japan: the encrypted backup. */
 export const BACKUP_CRON = '17 19 * * *';
 
-export async function wakeProcessor(env: Env, backup = false): Promise<void> {
+/** Start the container, unless it has run as long as the plan includes (state «out_of_time», lib/quota RunClock). */
+export async function wakeProcessor(env: Env, backup = false): Promise<ProcessorStatus | null> {
   try {
-    await getContainer(env.PROCESSOR, PROCESSOR_NAME).wake(backup);
+    return await getContainer(env.PROCESSOR, PROCESSOR_NAME).wake(backup);
   } catch (e) {
     // Local development runs without the container (`uv run ra worker` does the work there).
     console.error('processing container not started:', e instanceof Error ? e.message : e);
+    return null;
   }
 }
 
@@ -27,18 +31,21 @@ export function wakeAfter(locals: App.Locals, env: Env): void {
 
 /** Wake the container when there is work. */
 export async function wakeIfPending(env: Env): Promise<void> {
-  await failAbandoned(env.DB);
+  await failAbandoned(db());
   try {
-    await env.DB.batch(adoptCheckStatements(env.DB));
+    await db().batch(adoptCheckStatements(db()));
   } catch (e) {
     console.error('taking earlier check results failed:', e instanceof Error ? e.message : e);
   }
-  const pending = await pendingCounts(env.DB);
+  const pending = await pendingCounts(db());
   if (Object.values(pending).some((n) => n > 0)) await wakeProcessor(env);
 }
 
 export async function onSchedule(cron: string, env: Env): Promise<void> {
-  if (cron === BACKUP_CRON && backupSettings(env)) return wakeProcessor(env, true);
+  if (cron === BACKUP_CRON && backupSettings(env)) {
+    await wakeProcessor(env, true);
+    return;
+  }
   // Each job on its own: one that fails must not hold up the other.
   try {
     await wakeIfPending(env);
@@ -47,7 +54,7 @@ export async function onSchedule(cron: string, env: Env): Promise<void> {
   }
   // 文件原值: read the tags and pictures of stored audio not read yet (a few hundred per run).
   try {
-    await readPending(env.DB, env.MEDIA, 25_000);
+    await readPending(db(), media(), 25_000);
   } catch (e) {
     console.error('reading embedded tags failed:', e instanceof Error ? e.message : e);
   }

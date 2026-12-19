@@ -3,12 +3,11 @@
 // (components/ReleaseView.astro, lib/release-view.ts), for published works only, with the public site's signed
 // addresses and no downloads yet (they come with accounts, 第 3 阶段); under Taurus. ?edition= chooses an edition;
 // 版本对照 has its own page (works/[id]/editions.astro). Below: the other works of its year.
-import { env } from 'cloudflare:workers';
 import Site from '../../../layouts/Site.astro';
 import ReleaseView from '../../../components/ReleaseView.astro';
 import Sky from '../../../components/site/Sky.astro';
 import WorkCard from '../../../components/site/WorkCard.astro';
-import { publicDb } from '../../../lib/db';
+import { media, publicDb } from '../../../lib/db';
 import { isSiteLang } from '../../../lib/i18n';
 import { publicEras, publicWorks } from '../../../lib/public/catalog';
 import { NO_MEDIA, publicUrls } from '../../../lib/public/media';
@@ -24,7 +23,7 @@ if (!published) return new Response(null, { status: 404 });
 const pages = pagesFor(lang);
 const urls = (await publicUrls()) ?? NO_MEDIA;
 const [view, eras, works] = await Promise.all([
-  loadReleaseView(database, env.MEDIA, {
+  loadReleaseView(database, media(), {
     releaseId: published.id,
     editionId: Astro.url.searchParams.get('edition'),
     compare: false,

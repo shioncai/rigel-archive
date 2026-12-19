@@ -2,11 +2,10 @@
 // 版本对照 (设计文档「公开站方案 · 页面与网址」): a work's public editions side by side — a card for each (where
 // it comes from, how many tracks, how long), then every track with its length in each edition («—» where an
 // edition lacks it, a mark where the audio differs), the totals, and each edition's note.
-import { env } from 'cloudflare:workers';
 import Site from '../../../../layouts/Site.astro';
 import Icon from '../../../../components/site/Icon.astro';
 import Sky from '../../../../components/site/Sky.astro';
-import { publicDb } from '../../../../lib/db';
+import { media, publicDb } from '../../../../lib/db';
 import { RELATION_MARK, RELATION_TEXT } from '../../../../lib/editions';
 import { isSiteLang } from '../../../../lib/i18n';
 import { publicEras } from '../../../../lib/public/catalog';
@@ -23,12 +22,12 @@ if (!published) return new Response(null, { status: 404 });
 const pages = pagesFor(lang);
 const urls = (await publicUrls()) ?? NO_MEDIA;
 const [view, main, eras] = await Promise.all([
-  loadReleaseView(database, env.MEDIA, {
+  loadReleaseView(database, media(), {
     releaseId: published.id, editionId: null, compare: true, t, lang, urls,
     links: { song: (songId) => pages.song(songId), editionDownload: () => null, fileDownload: () => null },
     readBudgetMs: 1500,
   }),
-  loadReleaseView(database, env.MEDIA, {
+  loadReleaseView(database, media(), {
     releaseId: published.id, editionId: null, compare: false, t, lang, urls,
     links: { song: (songId) => pages.song(songId), editionDownload: () => null, fileDownload: () => null },
     readBudgetMs: 1500,

@@ -9,10 +9,9 @@ import {
 } from './access';
 import { formatClock } from './release-view';
 import { isOneOf, RIGHTS, RIGHTS_LABELS, type Rights } from './constants';
-import { db, parseFormat, type EditionRow, type FileRow, type ReleaseRow } from './db';
+import { db, media, parseFormat, type EditionRow, type FileRow, type ReleaseRow } from './db';
 import { N_, summary, UserError, type T } from './i18n';
 import type { Places } from './locations';
-import { env } from 'cloudflare:workers';
 import { clipsFor, dropUnwanted } from './clips';
 import { openVersions, playVersions } from './playback';
 import { derivedFor } from './processing';
@@ -195,7 +194,7 @@ export async function saveEditionAccess(actor: string, release: Pick<ReleaseRow,
 /** Preview clips the files no longer want (another range, played in full now) go once the change is saved. */
 async function dropClipsOf(sql: string, binds: unknown[]) {
   const { results } = await db().prepare(sql).bind(...binds).all<{ sha256: string }>();
-  await dropUnwanted(db(), env.MEDIA, results.map((r) => r.sha256)).catch((e) => console.error('dropping clips failed:', e));
+  await dropUnwanted(db(), media(), results.map((r) => r.sha256)).catch((e) => console.error('dropping clips failed:', e));
 }
 
 /** What a request may set on files: a value, or null to follow the edition again. */

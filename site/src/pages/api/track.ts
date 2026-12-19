@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { fail, json } from '../../lib/api';
-import { publicDb } from '../../lib/db';
+import { media, publicDb } from '../../lib/db';
 import { apiLang, translator } from '../../lib/i18n';
 import { publicUrls } from '../../lib/public/media';
 import { OPEN_FILE, PUBLIC_EDITION, PUBLIC_RELEASE } from '../../lib/public/rules';
@@ -24,7 +23,7 @@ export const GET: APIRoute = async ({ url, request }) => {
       .first<InfoFile>()
     : null;
   if (!urls || !file) return fail('not found', 404);
-  const response = json(await trackInfo(database, env.MEDIA, file, { t: translator(lang), urls, fileOk: OPEN_FILE }));
+  const response = json(await trackInfo(database, media(), file, { t: translator(lang), urls, fileOk: OPEN_FILE }));
   response.headers.set('cache-control', 'private, max-age=300');
   return response;
 };

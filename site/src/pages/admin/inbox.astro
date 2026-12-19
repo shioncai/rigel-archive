@@ -17,7 +17,7 @@ import {
   ARCHIVE_STATUS_LABELS, FILE_KIND_LABELS, FILE_STATES, FILE_STATE_LABELS, RIGHTS, RIGHTS_LABELS,
   ROLE_LABELS,
 } from '../../lib/constants';
-import { db, parseFormat, parseSuggestion, type FileRow, type Suggestion } from '../../lib/db';
+import { db, media as storage, parseFormat, parseSuggestion, type FileRow, type Suggestion } from '../../lib/db';
 import { formatBytes, formatSpec, percent, withParams } from '../../lib/format';
 import { keptMessage, originalGone } from '../../lib/deletion';
 import { errorText, summaryText, UserError, type T } from '../../lib/i18n';
@@ -209,7 +209,7 @@ const [derived, covers] = await Promise.all([
 ]);
 // Audio whose pictures were not read yet is read after the page has gone out (covers show next time).
 const unreadAudio = audio.filter((r) => r.sha256 && !covers.has(r.sha256) && parseFormat(r.format).cover).map((r) => r.sha256);
-if (unreadAudio.length) Astro.locals.cfContext?.waitUntil(readNow(database, env.MEDIA, unreadAudio, 25_000).catch(() => 0));
+if (unreadAudio.length) Astro.locals.cfContext?.waitUntil(readNow(database, storage(), unreadAudio, 25_000).catch(() => 0));
 const thumbOf = (r: Row): string | null => {
   if (r.kind === 'audio') return (r.sha256 && covers.get(r.sha256)) || null;
   const d = r.sha256 ? derived.get(r.sha256) : undefined;

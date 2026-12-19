@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { media } from '../../../../lib/db';
 import { SHA256_HEX, blobKey, fail, fromAdminPage, json, readJson } from '../../../../lib/api';
 
 /**
@@ -11,6 +11,6 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
   const body = await readJson(request).catch(() => null);
   const sha256 = String(body?.sha256 ?? '');
   if (!SHA256_HEX.test(sha256)) return fail(locals.t('SHA-256 无效'));
-  const object = await env.MEDIA.head(blobKey(sha256));
+  const object = await media().head(blobKey(sha256));
   return json({ stored: object !== null, size: object?.size ?? null });
 };

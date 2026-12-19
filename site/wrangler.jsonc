@@ -17,7 +17,9 @@
   // URLs: every deployment is reached through the hosts above only.
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": true },
+  // One request in five is logged: the plan includes 50 GB of logs a month (and 10 GB-months of keeping them), which
+  // logging everything could go past in a month of attacks. `npx wrangler tail` shows every request live.
+  "observability": { "enabled": true, "head_sampling_rate": 0.2 },
   // A whole edition downloads as a zip made on the fly (CRC-32 of every byte, ~6 s of CPU for 2 GB);
   // CPU time is billed as used, so the higher ceiling costs nothing by itself.
   "limits": { "cpu_ms": 300000 },
@@ -36,7 +38,8 @@
   // The processing program (tools/ra, `ra container`) in a Cloudflare container, one instance, started
   // by the Processor Durable Object when there is work (src/processor.ts). `wrangler deploy` builds the
   // image from tools/ra/Dockerfile with the local Docker. standard-4: 4 vCPU, 12 GiB, 20 GB disk (video
-  // transcodes, unpacking large archives).
+  // transcodes, unpacking large archives). How long it may run in a month follows from this size
+  // (RUN_SECONDS in src/lib/quota/ledger.ts): change both together.
   "containers": [
     {
       "class_name": "Processor",
@@ -46,9 +49,16 @@
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "PROCESSOR", "class_name": "Processor" }]
+    "bindings": [
+      { "name": "PROCESSOR", "class_name": "Processor" },
+      // The account of what the site uses of the plan: every database query and stored file asks it (src/lib/quota/).
+      { "name": "QUOTA", "class_name": "Quota" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Processor"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Processor"] },
+    { "tag": "v2", "new_sqlite_classes": ["Quota"] }
+  ],
   // src/lib/schedule.ts: look for waiting work every 10 minutes; the backup at 04:17 Japan time.
   "triggers": { "crons": ["*/10 * * * *", "17 19 * * *"] },
   "vars": {

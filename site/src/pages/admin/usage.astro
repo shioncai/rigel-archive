@@ -1,0 +1,87 @@
+---
+// 用量: what the site has used of what Cloudflare's plan includes, and where it stops itself (lib/quota/ledger.ts).
+// Reads the account only, not the database: it opens when the limits are reached, which is when it is needed.
+import { getContainer } from '@cloudflare/containers';
+import { env } from 'cloudflare:workers';
+import Admin from '../../layouts/Admin.astro';
+import { PROCESSOR_NAME } from '../../lib/backup-settings';
+import { N_ } from '../../lib/i18n';
+import { quota } from '../../lib/quota';
+import type { Meter, MeterReport } from '../../lib/quota/ledger';
+
+const { t, lang } = Astro.locals;
+const [meters, time] = await Promise.all([
+  quota().report().catch((): MeterReport[] | null => null),
+  getContainer(env.PROCESSOR, PROCESSOR_NAME).status().then((s) => s.time ?? null, () => null),
+]);
+
+const NAMES: Record<Meter, string> = {
+  rows: N_('数据库读取（行）'), written: N_('数据库写入（行）'), reads: N_('读取文件（次）'), writes: N_('存入文件（次）'),
+  requests: N_('网站收到的请求（次）'), calls: N_('用量计数本身（次）'),
+};
+/** 22 亿 / 22億 / 2.2B, two or three figures. */
+const number = new Intl.NumberFormat(lang === 'ja' ? 'ja-JP' : 'zh-CN', { notation: 'compact', maximumSignificantDigits: 3 });
+const share = (n: number, of: number) => Math.min(100, (n / of) * 100);
+const state = (m: MeterReport) => (m.full ? ['missing', N_('已停止')] : m.publicFull ? ['partial', N_('公开站今天已停')] : ['collected', N_('正常')]);
+const minutes = (s: number) => Math.ceil(s / 60);
+---
+
+<Admin title={t('用量')} subtitle={t('网站用了多少 Cloudflare 套餐内的额度。到上限会自动停下，除了每月订阅费和文件存储，不产生其他费用。')}>
+  {
+    !meters ? (
+      <div class="panel"><p>{t('暂时读不到用量，请过一会儿再刷新。')}</p></div>
+    ) : (
+      <div class="panel">
+        <table class="grid usage">
+          <thead>
+            <tr><th>{t('项目')}</th><th>{t('状态')}</th><th class="num">{t('近 31 天')}</th><th class="num">{t('停止线')}</th><th class="num">{t('套餐每月含')}</th><th class="num">{t('今天')}</th><th class="num">{t('其中公开站')}</th><th class="num">{t('公开站每天上限')}</th></tr>
+          </thead>
+          <tbody>
+            {meters.map((m) => {
+              const [chip, label] = state(m);
+              return (
+                <tr>
+                  <td class="name">{t(NAMES[m.meter])}</td>
+                  <td><span class={`chip ${chip}`}>{t(label)}</span></td>
+                  <td class="num">{number.format(m.total)} <span class="bar" aria-hidden="true"><i style={`width:${share(m.total, m.included).toFixed(1)}%`} /></span></td>
+                  <td class="num">{m.window === null ? '—' : number.format(m.window)}</td>
+                  <td class="num">{number.format(m.included)}</td>
+                  <td class="num">{number.format(m.today)}</td>
+                  <td class="num">{number.format(m.publicToday)}</td>
+                  <td class="num">{m.publicDay === null ? '—' : number.format(m.publicDay)}</td>
+                </tr>
+              );
+            })}
+            {time && (
+              <tr>
+                <td class="name">{t('处理程序运行（分钟）')}</td>
+                <td>{time.freeOn ? <span class="chip missing">{t('已停止')}</span> : <span class="chip collected">{t('正常')}</span>}</td>
+                <td class="num">{minutes(time.used)} <span class="bar" aria-hidden="true"><i style={`width:${share(time.used, time.allowed).toFixed(1)}%`} /></span></td>
+                <td class="num">{minutes(time.allowed)}</td>
+                <td class="num">{t('约 {n}', { n: 93 })}</td>
+                <td class="num">—</td><td class="num">—</td><td class="num">—</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
+  <h2>{t('到了上限会怎样')}</h2>
+  <div class="panel">
+    <ul>
+      <li>{t('公开站当天的份额用完：近一小时内有人看过的页面、正在播放的歌照常，其他页面显示「今天的访问量到上限了」，北京时间第二天 8 点恢复。后台不受影响。')}</li>
+      <li>{t('全站到了停止线：后台也暂停读写，本页仍能打开。任何连续 31 天都不会超过停止线，所以较早的用量过期后会逐日恢复。')}</li>
+      <li>{t('处理程序的时间用完：上传照常，但核对和预览要等到有时间时再做，也可以在电脑上运行 uv run ra worker --once 处理。')}</li>
+      <li>{t('网站收到的请求数在这里只能看，不能拦：由 Cloudflare 控制台「Billing → Spend Management」里设的消费上限负责停止。')}</li>
+    </ul>
+    <p class="muted">{t('一天从 UTC 0 点（北京时间 8 点）算起。请求和文件次数是抽样估计的。在电脑上直接对数据库执行的命令不计在内，停止线与套餐之间的差额就是为此留的。')}</p>
+  </div>
+</Admin>
+
+<style>
+  .name { white-space: nowrap; }
+  .bar { display: inline-block; width: 56px; height: 6px; margin-left: 6px; border-radius: 3px; background: var(--idle-soft); overflow: hidden; vertical-align: middle; }
+  .bar i { display: block; height: 100%; min-width: 1px; background: var(--accent); }
+</style>

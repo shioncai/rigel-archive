@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { media } from '../../lib/db';
 import { serveObject } from '../../lib/api';
 import { checkAddress } from '../../lib/public/media';
 
@@ -43,7 +43,7 @@ const handler: APIRoute = async ({ request, params, url, locals }) => {
     const hit = await cache.match(cacheKey);
     if (hit) return hit;
   }
-  const response = await serveObject(env.MEDIA, checked.key, request);
+  const response = await serveObject(media(), checked.key, request);
   if (response.status >= 400) return response;
   const headers = new Headers(response.headers);
   // Derived files may be stored without a type; players and browsers like to be told.

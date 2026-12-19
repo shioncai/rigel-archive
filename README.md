@@ -50,6 +50,7 @@ site/                    The Astro project
   src/pages/admin/       Admin pages and the API used by ra
   src/lib/               Server code; src/lib/public/ is the public site's
   src/processor.ts       The Durable Object that runs the container
+  src/quota.ts           The Durable Object that keeps count of usage
   wrangler.jsonc         Cloudflare configuration
 tools/ra/                Import and processing program (Python, managed with uv)
   rules/mapping.yaml     Rules that suggest where imported files belong
@@ -138,11 +139,28 @@ Paths starting with `src/` are in `site/`.
   hours, and all of them stop working as soon as a change in the admin may restrict access.
 - **Caching**: pages are kept in Cloudflare's edge cache per address, catalogue version and build
   (`src/lib/public/cache.ts`), so a saved change shows at once. Query parameters a page does not read are removed by a
-  redirect; **register new ones in `src/lib/public/query.ts`**.
+  redirect; **register new ones in `src/lib/public/query.ts`**. Lists that many pages share are kept the same way
+  (`src/lib/public/kept.ts`).
+
+### Usage limits
+
+The site stops itself before it goes past what the Workers Paid plan includes, so that traffic or an attack cannot run
+up a bill. Only the subscription and stored files cost money. Limits are in `src/lib/quota/ledger.ts`.
+
+- **Database and files**: use `db()`, `publicDb()` or `media()`, never `env.DB` or `env.MEDIA` (a test checks this). They
+  count every query and file operation, and refuse once a limit is reached. Visitors have a daily share, so they cannot
+  use up the month or lock the admins out.
+- **At a limit** cached pages and songs already playing go on, and other pages say that the site is back the next day.
+- **Container**: at most 90 minutes in any 31 days. After that, process files on a computer with `uv run ra worker`.
+- **Requests and CPU time** cannot be limited from inside a Worker. Set spending limits for Workers and Durable Objects in
+  the Cloudflare dashboard (Billing, Spend Management); the lowest is $0.01.
+
+The admin page 用量 (`/admin/usage`) shows current usage. To see what happens at a limit, start
+`wrangler dev --var 'QUOTA_LIMITS:{"rows":{"publicDay":600000}}'` on a production build.
 
 ### Processing
 
-The container starts after an upload, or when a check every 10 minutes finds waiting work, and stops after 10 idle
+The container starts after an upload, or when a check every 10 minutes finds waiting work, and stops after two idle
 minutes. It claims tasks from the `media_tasks` table, so several workers can run side by side. A failed task is
 tried again after an hour, up to three attempts in all.
 
@@ -215,6 +233,8 @@ account, and Docker to build the image.
    npx wrangler secret put WORKER_TOKEN
    npx wrangler secret put MEDIA_KEY
    ```
+
+5. Set the spending limits described under [Usage limits](#usage-limits).
 
 For later updates, run `npm run db:migrate:remote` first if there are new migrations. Deploying replaces a running
 container, and interrupted tasks start again after 20 minutes; `uv run ra processor` shows what it is doing.

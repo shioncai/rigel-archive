@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db } from '../../../../lib/db';
 import { SHA256_HEX, fail, json, readJson } from '../../../../lib/api';
 import { TASK_VERSIONS, finishStatement } from '../../../../lib/processing';
 
@@ -16,12 +16,12 @@ export const POST: APIRoute = async ({ request }) => {
       ? { upload_error: String(body.error).slice(0, 500) }
       : body.format && typeof body.format === 'object' ? body.format : null;
     const pcm = typeof body.pcm_md5 === 'string' && /^[0-9a-f]{32}$/.test(body.pcm_md5) ? body.pcm_md5 : null;
-    const [result] = await env.DB.batch([
-      env.DB.prepare(
+    const [result] = await db().batch([
+      db().prepare(
         `UPDATE files SET format = ?, pcm_md5 = ?, checked_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE sha256 = ? AND origin = 'upload' AND checked_at IS NULL`,
       ).bind(format ? JSON.stringify(format) : null, pcm, sha256),
-      finishStatement(env.DB, 'check', sha256, TASK_VERSIONS.check, null),
+      finishStatement(db(), 'check', sha256, TASK_VERSIONS.check, null),
     ]);
     return json({ updated: result.meta.changes });
   } catch (e) {

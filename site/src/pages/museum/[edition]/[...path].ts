@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { serveObject } from '../../../lib/api';
 import { mimeFor } from '../../../lib/constants';
-import { publicDb } from '../../../lib/db';
+import { media, publicDb } from '../../../lib/db';
 import { editionTree, findInTree } from '../../../lib/public/archive';
 import { catalogueVersion } from '../../../lib/public/cache';
 
@@ -76,7 +75,7 @@ async function answer({ params, request }: Parameters<APIRoute>[0]): Promise<Res
   }
   const ext = found.path.split('.').pop() ?? '';
   const type = WEB_TYPES[ext.toLowerCase()] ?? mimeFor(ext);
-  const object = TEXT.test(ext) && found.file.size <= REWRITE_LIMIT ? await env.MEDIA.get(found.file.blob_key) : null;
+  const object = TEXT.test(ext) && found.file.size <= REWRITE_LIMIT ? await media().get(found.file.blob_key) : null;
   let response: Response;
   if (TEXT.test(ext) && found.file.size <= REWRITE_LIMIT && !object) {
     response = new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
@@ -97,7 +96,7 @@ async function answer({ params, request }: Parameters<APIRoute>[0]): Promise<Res
     const bytes = latin1ToBytes(text);
     response = new Response(bytes as unknown as BodyInit, { headers: { 'content-type': type, 'content-length': String(bytes.length), 'cache-control': 'public, max-age=3600' } });
   } else {
-    response = await serveObject(env.MEDIA, found.file.blob_key, request, undefined, type);
+    response = await serveObject(media(), found.file.blob_key, request, undefined, type);
     response = new Response(response.body, response);
     if (response.status >= 400) {
       response.headers.set('cache-control', 'no-store');

@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { attachment } from '../../../../lib/api';
 import { loadTypes } from '../../../../lib/types';
-import { db, type FileRow } from '../../../../lib/db';
+import { db, media, type FileRow } from '../../../../lib/db';
 import { Places } from '../../../../lib/locations';
 import { editionContext, preloadOriginals, taggedEntry, taggedSource } from '../../../../lib/tags';
 import { zipSize, zipStream, type ZipEntry } from '../../../../lib/tagging/zip';
@@ -46,7 +45,7 @@ export const GET: APIRoute = async ({ params, locals }) => {
       const name = `${folder}${src.name}`;
       if (names.has(name)) continue; // a WAV next to its FLAC gives the same 整理版
       try {
-        entries.push(await taggedEntry(env.MEDIA, src, folder));
+        entries.push(await taggedEntry(media(), src, folder));
         names.add(name);
         continue;
       } catch {
@@ -54,7 +53,7 @@ export const GET: APIRoute = async ({ params, locals }) => {
       }
     }
     // A zip cannot change its mind once it has started: only contents that are there go in.
-    const stored = await env.MEDIA.head(f.blob_key!);
+    const stored = await media().head(f.blob_key!);
     if (!stored || stored.size !== f.size) {
       skipped.push(f.name);
       continue;
@@ -66,7 +65,7 @@ export const GET: APIRoute = async ({ params, locals }) => {
     entries.push({
       name, size: f.size, mtime: f.mtime ? new Date(f.mtime) : new Date(),
       body: async () => {
-        const object = await env.MEDIA.get(key);
+        const object = await media().get(key);
         if (!object) throw new Error(`missing ${key}`);
         return object.body;
       },

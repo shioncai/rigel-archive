@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { json } from '../../../lib/api';
-import { db } from '../../../lib/db';
+import { db, media } from '../../../lib/db';
 import { adminUrls } from '../../../lib/media';
 import { trackInfo, type InfoFile } from '../../../lib/track-info';
 
@@ -13,5 +13,5 @@ export const GET: APIRoute = async ({ url, locals }) => {
     ? await database.prepare("SELECT id, edition_id, folder_id, track_id, sha256, name, download_name, ext FROM files WHERE id = ? AND kind = 'audio'").bind(fileId).first<InfoFile>()
     : null;
   if (!file) return new Response(JSON.stringify({ error: 'not found' }), { status: 404, headers: { 'content-type': 'application/json; charset=utf-8' } });
-  return json(await trackInfo(database, env.MEDIA, file, { t: locals.t, urls: adminUrls(env.MEDIA_DEV_BASE ?? ''), fileOk: '1 = 1' }));
+  return json(await trackInfo(database, media(), file, { t: locals.t, urls: adminUrls(env.MEDIA_DEV_BASE ?? ''), fileOk: '1 = 1' }));
 };

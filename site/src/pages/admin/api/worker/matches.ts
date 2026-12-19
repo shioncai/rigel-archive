@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db } from '../../../../lib/db';
 import { SHA256_HEX, fail, json, readJson } from '../../../../lib/api';
 
 interface Pair {
@@ -29,16 +29,16 @@ export const POST: APIRoute = async ({ request }) => {
     const shas = body.all === true ? null : Array.isArray(body.shas) ? body.shas.map(String) : [];
     if (shas && !shas.every((s) => SHA256_HEX.test(s))) return fail('SHA-256 无效');
     const statements: D1PreparedStatement[] = [];
-    if (shas === null) statements.push(env.DB.prepare('DELETE FROM acoustic_matches'));
+    if (shas === null) statements.push(db().prepare('DELETE FROM acoustic_matches'));
     else if (shas.length) {
       statements.push(
-        env.DB.prepare('DELETE FROM acoustic_matches WHERE a IN (SELECT value FROM json_each(?1)) OR b IN (SELECT value FROM json_each(?1))')
+        db().prepare('DELETE FROM acoustic_matches WHERE a IN (SELECT value FROM json_each(?1)) OR b IN (SELECT value FROM json_each(?1))')
           .bind(JSON.stringify(shas)),
       );
     }
     for (let i = 0; i < pairs.length; i += 200) {
       statements.push(
-        env.DB.prepare(
+        db().prepare(
           `INSERT INTO acoustic_matches (a, b, score, offset_ms, matched_ms)
            SELECT json_extract(j.value, '$.a'), json_extract(j.value, '$.b'), json_extract(j.value, '$.score'),
                   json_extract(j.value, '$.offset_ms'), json_extract(j.value, '$.matched_ms') FROM json_each(?) j
@@ -48,7 +48,7 @@ export const POST: APIRoute = async ({ request }) => {
         ).bind(JSON.stringify(pairs.slice(i, i + 200))),
       );
     }
-    if (statements.length) await env.DB.batch(statements);
+    if (statements.length) await db().batch(statements);
     return json({ saved: pairs.length });
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));

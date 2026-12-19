@@ -9,7 +9,7 @@ import {
   ARCHIVE_STATUS_LABELS, FILE_KIND_LABELS, FILE_STATE_LABELS, NAME_ENCODING_LABELS, RIGHTS, RIGHTS_LABELS,
   ROLE_LABELS, isOneOf,
 } from '../../../lib/constants';
-import { db, parseFormat, parseSuggestion, releaseOptions, type FileRow } from '../../../lib/db';
+import { db, media, parseFormat, parseSuggestion, releaseOptions, type FileRow } from '../../../lib/db';
 import { applyInboxAction, checkFileName } from '../../../lib/inbox';
 import { INSIDE_ARCHIVE, Places, isArchive, moveFiles, sealArchives } from '../../../lib/locations';
 import { taggedSource } from '../../../lib/tags';
@@ -202,7 +202,7 @@ const places = await Places.load();
 const placeKey = places.keyOf(file);
 const tagged = await taggedSource(file);
 // 文件原值: what the file carries itself (read now if it has not been read yet).
-if (file.kind === 'audio' && sha) await readNow(database, env.MEDIA, [sha], 8000).catch(() => 0);
+if (file.kind === 'audio' && sha) await readNow(database, media(), [sha], 8000).catch(() => 0);
 const own = file.kind === 'audio' && sha ? (await embeddedFor([sha])).get(sha) ?? null : null;
 const tagText = (name: string) => {
   const l = tagLabel(name);

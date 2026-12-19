@@ -1,8 +1,7 @@
 ---
-import { env } from 'cloudflare:workers';
 import Admin from '../../layouts/Admin.astro';
 import { ENTITY_LABELS, isEntity, undoBatch } from '../../lib/changes';
-import { db, releaseOptions } from '../../lib/db';
+import { db, media, releaseOptions } from '../../lib/db';
 import { formatTime, withParams } from '../../lib/format';
 import { N_, UserError, errorText, summaryText } from '../../lib/i18n';
 import { canManage } from '../../lib/team';
@@ -18,7 +17,7 @@ if (Astro.request.method === 'POST') {
   const team = await db().prepare("SELECT 1 FROM revisions WHERE batch_id = ? AND entity = 'admin' LIMIT 1").bind(batch).first();
   const result = team && !canManage(Astro.locals.admin)
     ? ({ ok: false, reason: new UserError('撤销管理组的修改需要站长或管理员权限') } as const)
-    : await undoBatch(db(), Astro.locals.admin!.email, batch, env.MEDIA);
+    : await undoBatch(db(), Astro.locals.admin!.email, batch, media());
   const params = result.ok ? { msg: t('已撤销，恢复了 {n} 处', { n: result.count }), err: null } : { err: errorText(result.reason, t), msg: null };
   if ((Astro.request.headers.get('accept') ?? '').includes('application/json')) {
     return new Response(JSON.stringify({ ok: result.ok, msg: params.msg, err: params.err }), {

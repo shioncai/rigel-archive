@@ -5,7 +5,7 @@
 import { env } from 'cloudflare:workers';
 import Player from '../../../../components/Player.astro';
 import ReleaseView from '../../../../components/ReleaseView.astro';
-import { db } from '../../../../lib/db';
+import { db, media } from '../../../../lib/db';
 import { HTML_LANG } from '../../../../lib/i18n';
 import { adminUrls } from '../../../../lib/media';
 import { loadReleaseView } from '../../../../lib/release-view';
@@ -14,7 +14,7 @@ import '../../../../styles/site.css';
 
 const { id } = Astro.params;
 const { t, lang } = Astro.locals;
-const view = await loadReleaseView(db(), env.MEDIA, {
+const view = await loadReleaseView(db(), media(), {
   releaseId: id ?? '',
   editionId: Astro.url.searchParams.get('edition'),
   compare: Astro.url.searchParams.get('view') === 'compare',

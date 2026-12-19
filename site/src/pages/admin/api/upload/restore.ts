@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
+import { db, media } from '../../../../lib/db';
 import { fail, fromAdminPage, json, readJson } from '../../../../lib/api';
 import { errorText } from '../../../../lib/i18n';
 import { wakeAfter } from '../../../../lib/schedule';
@@ -10,7 +11,7 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
   if (!fromAdminPage(request, url)) return fail(locals.t('请求来源不对'), 403);
   try {
     const body = await readJson(request);
-    const updated = await restoreContent(env.DB, env.MEDIA, locals.admin!.email, { file: String(body.file ?? ''), sha256: String(body.sha256 ?? ''), size: Number(body.size) });
+    const updated = await restoreContent(db(), media(), locals.admin!.email, { file: String(body.file ?? ''), sha256: String(body.sha256 ?? ''), size: Number(body.size) });
     wakeAfter(locals, env); // previews and streams of the restored content
     return json({ updated });
   } catch (e) {

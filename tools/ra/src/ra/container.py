@@ -11,9 +11,13 @@ The program works through the queue (processing.py, worker.py) and waits for the
 empty; the Worker stops the container once it has been idle for a while. It reaches the site as
 http://site.internal, which the Worker answers itself, so no secrets are needed for that; the backup's
 B2 key and encryption passwords arrive as environment variables when they are set.
+
+RA_STOP_AFTER: seconds after which the program ends, whatever it is doing. The Worker stops the container when it
+has run as long as the hosting plan includes; this is the second lock, in case the Worker does not get to it.
 """
 
 import json
+import os
 import signal
 import sys
 import threading
@@ -144,6 +148,21 @@ def work_loop(state: State, client: SiteClient, tmp: Path, workers: int) -> None
             state.update(busy=False, task="")
 
 
+def stop_after(seconds: float, stop=lambda: os.kill(os.getpid(), signal.SIGTERM), leave=lambda: os._exit(0),
+               grace: float = 20) -> threading.Thread:
+    """End the program after ``seconds``: first as the Worker would, and by force when that does not do it."""
+    def run():
+        time.sleep(seconds)
+        log("running time used up: stopping")
+        stop()
+        time.sleep(grace)
+        leave()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
 def main(port: int, tmp: Path, workers: int = 3) -> int:
     client = SiteClient(INTERNAL_SITE, "")
     state = State()
@@ -160,5 +179,7 @@ def main(port: int, tmp: Path, workers: int = 3) -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     log(f"processing container listening on :{port}")
+    if (limit := float(os.environ.get("RA_STOP_AFTER") or 0)) > 0:
+        stop_after(limit)
     server.serve_forever()
     return 0

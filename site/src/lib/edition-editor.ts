@@ -5,11 +5,10 @@
 // The page's script (scripts/edition.ts) keeps its changes to itself until 「保存」 and then sends the whole
 // track list as it should be (order, disc, tags, cover of every row), with new rows and removed ones.
 
-import { env } from 'cloudflare:workers';
 import { ChangeSet } from './changes';
 import { EXTRA_AUDIO } from './constants';
 import { lyricsFileFor } from './sidecar';
-import { db, parseFormat, type EditionRow, type ReleaseRow } from './db';
+import { db, media, parseFormat, type EditionRow, type ReleaseRow } from './db';
 import { editionAudio, parseIds } from './editions';
 import { embeddedFor, pictureUrl, picturesFor, readNow } from './embedded';
 import { formatSpec } from './format';
@@ -159,7 +158,7 @@ export async function editorData(edition: EditionRow, release: ReleaseRow, place
   const database = db();
   const [rawRows, audio] = await Promise.all([loadRows(edition.id), editionAudio(edition.id)]);
   // The files' own tags are read once; the ones not read yet are read now (a few seconds at most).
-  await readNow(database, env.MEDIA, audio.map((f) => f.sha256), 8000).catch(() => 0);
+  await readNow(database, media(), audio.map((f) => f.sha256), 8000).catch(() => 0);
   const [own, images] = await Promise.all([
     embeddedFor(audio.map((f) => f.sha256)),
     database
@@ -437,7 +436,7 @@ export async function uploadPicture(actor: string, edition: EditionRow, file: Fi
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const key = `blobs/${sha}`;
-  if (!(await env.MEDIA.head(key))) await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: file.type } });
+  if (!(await media().head(key))) await media().put(key, bytes, { httpMetadata: { contentType: file.type } });
   const ext = file.type === 'image/png' ? 'png' : 'jpg';
   const places = await Places.load();
   // An edition without a folder yet gets an empty one below, so only an existing folder can hold the name.

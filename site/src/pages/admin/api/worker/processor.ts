@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
+import { db } from '../../../../lib/db';
 import { fail, json, readJson } from '../../../../lib/api';
 import { pendingCounts } from '../../../../lib/processing';
 import { backupSettings, processor } from '../../../../processor';
@@ -10,7 +11,7 @@ import { backupSettings, processor } from '../../../../processor';
 export const GET: APIRoute = async () => {
   const [status, pending] = await Promise.all([
     processor(env).status().catch((e) => ({ state: 'unavailable', error: e instanceof Error ? e.message : String(e) })),
-    pendingCounts(env.DB),
+    pendingCounts(db()),
   ]);
   return json({ status, pending, backup_configured: backupSettings(env) !== null });
 };

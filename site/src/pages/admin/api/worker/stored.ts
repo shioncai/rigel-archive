@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db, media } from '../../../../lib/db';
 import { fail, json, readJson } from '../../../../lib/api';
 import { shaList, storedSizes } from '../../../../lib/blobs';
 
@@ -10,10 +10,10 @@ import { shaList, storedSizes } from '../../../../lib/blobs';
 export const POST: APIRoute = async ({ request }) => {
   try {
     const shas = shaList(await readJson(request));
-    const sizes = await storedSizes(env.MEDIA, shas);
+    const sizes = await storedSizes(media(), shas);
     const ok = shas.filter((s) => sizes.has(s));
     if (ok.length === 0) return json({ updated: 0, missing: shas });
-    const result = await env.DB.prepare(
+    const result = await db().prepare(
       `UPDATE files SET blob_key = 'blobs/' || sha256
        WHERE blob_key IS NULL AND sha256 IN (SELECT value FROM json_each(?1))
          AND size = (SELECT s.value FROM json_each(?2) s WHERE s.key = files.sha256)`,

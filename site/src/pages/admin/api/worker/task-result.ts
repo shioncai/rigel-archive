@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db, media } from '../../../../lib/db';
 import { SHA256_HEX, fail, json, readJson } from '../../../../lib/api';
 import { TASKS, checkOutputs, finishStatement, saveDerived, type Task } from '../../../../lib/processing';
 import { checkClips, saveClips } from '../../../../lib/clips';
@@ -18,30 +18,30 @@ export const POST: APIRoute = async ({ request }) => {
     const version = Number(body.version);
     if (!TASKS.includes(task) || !SHA256_HEX.test(sha256) || !Number.isInteger(version)) return fail('参数无效');
     if (body.error) {
-      await finishStatement(env.DB, task, sha256, version, String(body.error)).run();
+      await finishStatement(db(), task, sha256, version, String(body.error)).run();
       return json({ ok: true });
     }
     if (task === 'derive') {
-      const outputs = await checkOutputs(env.MEDIA, body.outputs);
-      await saveDerived(env.DB, env.MEDIA, sha256, version, outputs);
+      const outputs = await checkOutputs(media(), body.outputs);
+      await saveDerived(db(), media(), sha256, version, outputs);
       return json({ ok: true, outputs: outputs.length });
     }
     if (task === 'clip') {
-      const clips = await checkClips(env.MEDIA, sha256, body.clips);
-      await saveClips(env.DB, env.MEDIA, sha256, clips, finishStatement(env.DB, task, sha256, version, null));
+      const clips = await checkClips(media(), sha256, body.clips);
+      await saveClips(db(), media(), sha256, clips, finishStatement(db(), task, sha256, version, null));
       return json({ ok: true, clips: clips.length });
     }
     if (task === 'fingerprint') {
       const fp = String(body.fp ?? '');
       const duration = Number(body.duration);
       if (!FINGERPRINT.test(fp) || fp.length > 1_500_000 || !(duration > 0)) return fail('指纹数据无效');
-      await env.DB.batch([
-        env.DB.prepare(
+      await db().batch([
+        db().prepare(
           `INSERT INTO fingerprints (sha256, duration, fp) VALUES (?, ?, ?)
            ON CONFLICT (sha256) DO UPDATE SET duration = excluded.duration, fp = excluded.fp,
              created_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')`,
         ).bind(sha256, duration, fp),
-        finishStatement(env.DB, task, sha256, version, null),
+        finishStatement(db(), task, sha256, version, null),
       ]);
       return json({ ok: true });
     }

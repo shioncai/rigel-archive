@@ -1,11 +1,15 @@
+import type { APIContext, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
+import { lookupDb } from './lib/db';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { route } from './lib/hosts';
-import { isLang, langFromHeader, translator, type Lang } from './lib/i18n';
+import { errorText, isLang, langFromHeader, translator, type Lang } from './lib/i18n';
 import { cachedPage } from './lib/public/cache';
+import { closedAnswer, closedHeaders } from './lib/public/closed';
 import { langOfPath } from './lib/public/paths';
 import { moved, withoutStrayParams } from './lib/public/query';
+import { quotaError, type QuotaError } from './lib/quota';
 import { SITE } from './lib/site';
 
 type Admin = NonNullable<App.Locals['admin']>;
@@ -36,7 +40,7 @@ async function adminFromAccess(request: Request): Promise<Admin | null> {
   try {
     const { payload } = await jwtVerify(token, jwks, { issuer: `https://${team}`, audience });
     if (typeof payload.email !== 'string') return null;
-    return await env.DB.prepare('SELECT email, name, role, lang FROM admins WHERE email = ?')
+    return await lookupDb('primary').prepare('SELECT email, name, role, lang FROM admins WHERE email = ?')
       .bind(payload.email.toLowerCase())
       .first<Admin>();
   } catch {
@@ -71,7 +75,41 @@ function publicHeaders(given: Response, ours: boolean): Response {
   return response;
 }
 
+/** The plan's limits are reached (lib/quota): say so, to visitors and to the team. */
+async function closed(e: QuotaError, context: APIContext): Promise<Response> {
+  const path = context.url.pathname;
+  const { admin, t } = context.locals;
+  const headers = closedHeaders(e);
+  if (!admin) {
+    const lang = langOfPath(path);
+    if (!lang) return publicHeaders(closedAnswer(e, path.startsWith('/api/')), false);
+    Object.assign(context.locals, { lang, t: translator(lang), closed: { url: context.url, unknown: e.unknown } });
+    const page = await context.rewrite('/closed');
+    const response = new Response(page.body, { status: 503, headers: page.headers });
+    for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+    return response;
+  }
+  const text = errorText(e, t);
+  if (path.startsWith('/admin/api/')) return Response.json({ error: text }, { status: 503, headers });
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t('用量')}</title>`
+    + `<body style="max-width:40em;margin:12vh auto;padding:0 20px;font:16px/1.8 system-ui,sans-serif;color-scheme:light dark"><p>${text}</p><p><a href="/admin/usage">${t('查看用量')}</a></p>`,
+    { status: 503, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } },
+  );
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
+  if (context.locals.closed) return publicHeaders(await next(), false); // the page that says so
+  try {
+    return await answer(context, next);
+  } catch (e) {
+    const quota = quotaError(e);
+    if (!quota) throw e;
+    return closed(quota, context);
+  }
+});
+
+async function answer(context: APIContext, next: MiddlewareNext): Promise<Response> {
   const path = context.url.pathname;
   context.locals.lang = langFromHeader(context.request.headers.get('accept-language'));
   context.locals.t = translator(context.locals.lang);
@@ -126,4 +164,4 @@ export const onRequest = defineMiddleware(async (context, next) => {
   response.headers.set('x-content-type-options', 'nosniff');
   if (where.ours) response.headers.set('strict-transport-security', HSTS);
   return response;
-});
+}

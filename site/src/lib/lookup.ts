@@ -3,9 +3,8 @@
 // take item by item. Nothing here changes the catalog except storing an online cover (into the
 // edition's own folder, as the page's cover dialog would).
 
-import { env } from 'cloudflare:workers';
 import { ChangeSet } from './changes';
-import { db, type EditionRow, type ReleaseRow } from './db';
+import { db, media, type EditionRow, type ReleaseRow } from './db';
 import { parseIds } from './editions';
 import { summary, UserError } from './i18n';
 import { newId } from './ids';
@@ -353,7 +352,7 @@ export async function storeOnlineCover(actor: string, edition: EditionRow, relea
   const ext = size.mime === 'image/png' ? 'png' : 'jpg';
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const key = `blobs/${sha}`;
-  if (!(await env.MEDIA.head(key))) await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: size.mime } });
+  if (!(await media().head(key))) await media().put(key, bytes, { httpMetadata: { contentType: size.mime } });
   const database = db();
   const existing = await database.prepare('SELECT id FROM files WHERE sha256 = ? AND edition_id = ?').bind(sha, edition.id).first<{ id: string }>();
   if (existing) return existing.id;

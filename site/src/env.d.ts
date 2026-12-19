@@ -11,6 +11,8 @@ declare namespace App {
      * the public site the one in the address (zh, ja, en). */
     lang: import('./lib/i18n').SiteLang;
     t: import('./lib/i18n').T;
+    /** The page asked for could not be read (lib/quota): pages/closed.astro says so. */
+    closed?: { url: URL; unknown: boolean };
   }
 }
 
@@ -23,6 +25,8 @@ interface Secrets {
   WORKER_TOKEN: string;
   // Signs the public site's media addresses (lib/public/media.ts); a fixed key stands in for it in `astro dev`.
   MEDIA_KEY?: string;
+  // Other limits than lib/quota/ledger.ts's, as JSON, for trying them out (limitsFrom there); never set in production.
+  QUOTA_LIMITS?: string;
   // The encrypted backup's, set once B2 is configured.
   B2_KEY_ID?: string;
   B2_APP_KEY?: string;
@@ -45,3 +49,8 @@ declare module 'node:crypto' {
 
 /** This build's id (astro.config.mjs): part of the public pages' edge-cache key (lib/public/cache.ts). */
 declare const __BUILD_ID__: string;
+
+/** Which request a piece of work belongs to (lib/quota/index.ts). */
+declare module 'node:async_hooks' {
+  export class AsyncLocalStorage<T> { run<R>(store: T, fn: () => R): R; getStore(): T | undefined }
+}

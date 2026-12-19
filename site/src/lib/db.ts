@@ -1,24 +1,8 @@
-import { env } from 'cloudflare:workers';
 import type { FileState, Rights } from './constants';
+import { db } from './quota';
 
-export const db = (): D1Database => env.DB;
-
-/**
- * The public site's reads: from the copy of the database nearest the visitor (D1 read replication, turned on
- * for the database in Cloudflare), so a page rendered in Europe or America does not wait on Asia for every
- * query. A copy may trail the admin's last change by a moment. Writes (e.g. tags read while a page renders)
- * still go to the primary; without replication this is simply the database.
- */
-export function publicDb(): D1Database {
-  const session = env.DB.withSession('first-unconstrained');
-  return {
-    prepare: (query) => session.prepare(query),
-    batch: (statements) => session.batch(statements),
-    exec: (query) => env.DB.exec(query),
-    withSession: (constraint) => env.DB.withSession(constraint),
-    dump: () => env.DB.dump(),
-  };
-}
+/** The database and the stored files, which count what is used and stop at the plan's limits (lib/quota). */
+export { db, lookupDb, media, publicDb } from './quota';
 
 export interface ReleaseRow {
   id: string;

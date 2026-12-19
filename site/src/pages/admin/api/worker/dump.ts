@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db } from '../../../../lib/db';
 import { fail, json } from '../../../../lib/api';
 
 // The database for the backup's SQL export. Without ?table: the schema (tables with their CREATE
@@ -22,10 +22,10 @@ async function schema(db: D1Database) {
 }
 
 export const GET: APIRoute = async ({ url }) => {
-  const { tables, indexes } = await schema(env.DB);
+  const { tables, indexes } = await schema(db());
   const table = url.searchParams.get('table');
   if (!table) {
-    const counts = await env.DB.batch(tables.map((t) => env.DB.prepare(`SELECT count(*) AS n FROM "${t.name}"`)));
+    const counts = await db().batch(tables.map((t) => db().prepare(`SELECT count(*) AS n FROM "${t.name}"`)));
     return json({
       tables: tables.map((t, i) => ({ name: t.name, sql: t.sql, rows: (counts[i].results[0] as { n: number }).n })),
       indexes: indexes.map((x) => ({ name: x.name, table: x.tbl_name, sql: x.sql })),
@@ -34,7 +34,7 @@ export const GET: APIRoute = async ({ url }) => {
   if (!tables.some((t) => t.name === table)) return fail('没有这个表');
   const after = Number(url.searchParams.get('after')) || 0;
   const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 500));
-  const [names, ...rows] = await env.DB.prepare(`SELECT rowid AS _rowid_, * FROM "${table}" WHERE rowid > ? ORDER BY rowid LIMIT ?`)
+  const [names, ...rows] = await db().prepare(`SELECT rowid AS _rowid_, * FROM "${table}" WHERE rowid > ? ORDER BY rowid LIMIT ?`)
     .bind(after, limit)
     .raw({ columnNames: true });
   const columns = (names as string[]).slice(1);

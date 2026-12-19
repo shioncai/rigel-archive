@@ -14,7 +14,7 @@ export type Route =
   /** `ours`: one of the site's own hosts (always HTTPS, so browsers are told to keep to it). */
   | { serve: 'public' | 'admin' | 'any'; ours: boolean };
 
-const isAdminPath = (path: string) => path === '/admin' || path.startsWith('/admin/');
+export const isAdminPath = (path: string) => path === '/admin' || path.startsWith('/admin/');
 
 export function route(url: URL, hosts: Hosts): Route {
   const host = url.hostname.toLowerCase();

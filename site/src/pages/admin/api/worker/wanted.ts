@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db } from '../../../../lib/db';
 import { SHA256_HEX, json } from '../../../../lib/api';
 import { WANTED } from '../../../../lib/storage';
 
@@ -7,7 +7,7 @@ import { WANTED } from '../../../../lib/storage';
 export const GET: APIRoute = async ({ url }) => {
   const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 200));
   const after = url.searchParams.get('after') ?? '';
-  const { results } = await env.DB.prepare(
+  const { results } = await db().prepare(
     `SELECT sha256, max(size) AS size, min(name) AS name, min(ext) AS ext FROM files
      WHERE sha256 > ? AND ${WANTED} GROUP BY sha256 ORDER BY sha256 LIMIT ?`,
   )

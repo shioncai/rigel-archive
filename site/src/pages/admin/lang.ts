@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { db } from '../../lib/db';
 import { isLang } from '../../lib/i18n';
 
 /**
@@ -14,7 +14,7 @@ export const POST: APIRoute = async ({ request, locals, cookies, redirect }) => 
   if (!isLang(lang)) return redirect(target, 303);
   cookies.set('admin_lang', lang, { path: '/admin', httpOnly: true, secure: true, sameSite: 'lax', maxAge: 365 * 86400 });
   if (locals.admin && locals.admin.role !== 'worker') {
-    await env.DB.prepare('UPDATE admins SET lang = ? WHERE email = ?').bind(lang, locals.admin.email).run();
+    await db().prepare('UPDATE admins SET lang = ? WHERE email = ?').bind(lang, locals.admin.email).run();
   }
   const url = new URL(target, request.url);
   url.searchParams.delete('msg');

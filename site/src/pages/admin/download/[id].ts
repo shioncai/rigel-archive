@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { serveObject } from '../../../lib/api';
 import { mimeFor } from '../../../lib/constants';
-import { db, type FileRow } from '../../../lib/db';
+import { db, media, type FileRow } from '../../../lib/db';
 import { taggedResponse, taggedSource } from '../../../lib/tags';
 
 /**
@@ -14,7 +13,7 @@ export const GET: APIRoute = async ({ params, url, request, locals }) => {
   if (!file?.blob_key) return new Response(locals.t('找不到文件'), { status: 404 });
   if (url.searchParams.get('tagged') === '1') {
     const src = await taggedSource(file, undefined, url.searchParams.get('as') === 'flac' ? 'flac' : undefined);
-    if (src) return taggedResponse(env.MEDIA, src);
+    if (src) return taggedResponse(media(), src);
   }
-  return serveObject(env.MEDIA, file.blob_key, request, file.download_name ?? file.name, mimeFor(file.ext));
+  return serveObject(media(), file.blob_key, request, file.download_name ?? file.name, mimeFor(file.ext));
 };

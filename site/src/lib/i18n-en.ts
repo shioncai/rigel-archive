@@ -347,4 +347,9 @@ export const EN: Record<string, string> = {
   "中文": "In Chinese",
   "再版：{works}": "New edition: {works}",
   "{event} 发行": "Released at {event}",
+  "暂时打不开这个页面": "This page is unavailable for a moment",
+  "今天的访问量到上限了": "The site has reached its limit for today",
+  "网站暂时读不到资料，请过一会儿再试。": "The site cannot read its data right now. Please try again in a little while.",
+  "本站每天能读取的资料量有限，今天的份额已经用完，北京时间早上 8 点恢复。刚刚有人看过的页面仍然可以打开，正在播放的歌也不受影响。": "This site can only read so much data a day, and today’s share is used up. It is back at 00:00 UTC. Pages someone opened a short while ago still work, and the song you are playing goes on.",
+  "再试一次": "Try again",
 };

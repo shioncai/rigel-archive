@@ -757,3 +757,11 @@ def test_probe_rejects_garbage_with_a_media_extension(tmp_path):
     junk.write_bytes(os.urandom(4096))
     item = probe_one("a" * 64, junk)
     assert "error" in item and "format" not in item
+
+
+def test_container_ends_itself_when_its_time_is_up():
+    from ra.container import stop_after
+
+    ended = []
+    stop_after(0.01, stop=lambda: ended.append("stop"), leave=lambda: ended.append("leave"), grace=0.01).join(timeout=5)
+    assert ended == ["stop", "leave"]

@@ -26,7 +26,7 @@ interface Props {
 const { title, description = null, image = null, section = null, q = '' } = Astro.props;
 const { t, lang } = Astro.locals;
 const pages = pagesFor(lang);
-const url = Astro.url;
+const url = Astro.locals.closed?.url ?? Astro.url;
 const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} · ${SITE.tagline}`;
 const summary = description ?? t('Rigël Theatre 全作品的非官方档案站。');
 const canonical = new URL(url.pathname + url.search, url.origin).href;

@@ -15,7 +15,7 @@
 //
 // The Cache API keeps entries per Cloudflare data centre, and only on the site's own domain (not workers.dev).
 
-import { publicDb } from '../db';
+import { lookupDb } from '../db';
 
 const FRESH = 600;
 const KEEP = 3600;
@@ -30,7 +30,7 @@ let known: { value: string; at: number } | null = null;
 
 export async function catalogueVersion(): Promise<string> {
   if (known && Date.now() - known.at < 5000) return known.value;
-  const row = await publicDb().prepare("SELECT value FROM meta WHERE key = 'public_version'").first<{ value: string }>();
+  const row = await lookupDb().prepare("SELECT value FROM meta WHERE key = 'public_version'").first<{ value: string }>();
   known = { value: row?.value ?? '0', at: Date.now() };
   return known.value;
 }
